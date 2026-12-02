@@ -109,6 +109,29 @@ def split_frontmatter(text: str) -> ParsedFrontmatter:
     )
 
 
+def validate_criterion_acceptance(metadata: dict[str, Any]) -> None:
+    """Validate explicit declarations; neither success nor a hash proves truth."""
+    bindings = metadata.get("criterion_acceptance", [])
+    if not isinstance(bindings, list) or len(bindings) > 64:
+        raise HeaderError("criterion_acceptance must be a bounded array of tables")
+    seen: set[str] = set()
+    for binding in bindings:
+        if (not isinstance(binding, dict)
+                or set(binding) != {"criterion_id", "contract_sha256", "evidence_section"}):
+            raise HeaderError("criterion_acceptance requires exactly criterion_id, contract_sha256 and evidence_section")
+        if metadata.get("type") != "report" or metadata.get("state") != "success":
+            raise HeaderError("only a success report may declare criterion acceptance")
+        criterion = binding["criterion_id"]
+        if not isinstance(criterion, str) or criterion not in metadata.get("criteria", []) or criterion in seen:
+            raise HeaderError("criterion_acceptance must uniquely select a criterion declared by this report")
+        seen.add(criterion)
+        digest, section = binding["contract_sha256"], binding["evidence_section"]
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise HeaderError("criterion_acceptance contract_sha256 must be an exact lower-case SHA256")
+        if not isinstance(section, str) or not re.fullmatch(r"s-[a-z0-9][a-z0-9-]{1,62}", section):
+            raise HeaderError("criterion_acceptance evidence_section must be a local stable section id")
+
+
 def validate_metadata(metadata: dict[str, Any]) -> None:
     missing = [key for key in REQUIRED_KEYS if key not in metadata]
     if missing:
@@ -196,6 +219,7 @@ def validate_metadata(metadata: dict[str, Any]) -> None:
             raise HeaderError(f"{key} must contain at most {limits[key]} unique values")
         if any(len(item) > 160 for item in value):
             raise HeaderError(f"{key} contains a value longer than 160 characters")
+    validate_criterion_acceptance(metadata)
     answers = metadata.get("answers", [])
     if not isinstance(answers, list) or not answers:
         raise HeaderError("answers must contain at least one answer handle")
@@ -273,12 +297,16 @@ def render_frontmatter(metadata: dict[str, Any]) -> str:
             lines.append(f"{key} = {_toml_value(metadata[key])}")
             emitted.add(key)
     for key in sorted(metadata):
-        if key in emitted or key in {"answers", "refs", "search_contract"}:
+        if key in emitted or key in {"answers", "refs", "search_contract", "criterion_acceptance"}:
             continue
         value = metadata[key]
         if isinstance(value, (str, int, float, bool, list)):
             lines.append(f"{key} = {_toml_value(value)}")
             emitted.add(key)
+    for binding in metadata.get("criterion_acceptance", []):
+        lines.extend(["", "[[criterion_acceptance]]"])
+        for key in ("criterion_id", "contract_sha256", "evidence_section"):
+            lines.append(f"{key} = {_toml_value(binding[key])}")
     for answer in metadata.get("answers", []):
         lines.extend(["", "[[answers]]"])
         for key in ("intent", "question", "target", "language", "weight"):

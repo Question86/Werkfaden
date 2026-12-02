@@ -427,5 +427,276 @@ class PromotionSearchTests(WorkspaceTestCase):
         self.assertEqual(payload["primary"]["section_id"], "s-fact")
 
 
+
+class CriterionAcceptanceTests(WorkspaceTestCase):
+    def setUp(self):
+        super().setUp()
+        self.database = KnowledgeDatabase(database_path(self.workspace))
+
+    def goal(self):
+        return read_json(self.workspace / "goals/GOAL_KAIROS_001.json")
+
+    def coverage(self):
+        from kairos.goals import coverage_report
+        return {row["criterion_id"]: row for row in coverage_report(self.database)}
+
+    def report(self, *, accepted=(), criteria=("CRIT_KAIROS_002", "CRIT_KAIROS_003"), identity="REPORT_BOUND_001"):
+        from kairos.goals import criterion_contract_sha256
+        from kairos.templates import report_document
+        bindings = [{"criterion_id": criterion,
+                     "contract_sha256": criterion_contract_sha256(self.goal(), criterion),
+                     "evidence_section": "s-evidence"} for criterion in accepted]
+        relative = "reports/report_" + identity.removeprefix("REPORT_") + ".md"
+        text = report_document(report_id=identity, task_id="TASK_0001", title="Explicit criterion evidence",
+            workspace_id="KAIROS_TEST", goal_id="GOAL_KAIROS_001", milestone_id="MILESTONE_KAIROS_01",
+            criteria=list(criteria), task_path="tasks/task_TASK_0001.md", loop=1, state="success",
+            outcome="The named bounded operation succeeded; only explicit bindings claim criterion acceptance.",
+            evidence="Executed fixture proof belongs only to the explicitly selected criteria.",
+            limitations="No other criterion or product release is accepted.", criterion_acceptance=bindings)
+        atomic_write_text(self.workspace / relative, text)
+        result = run_heartbeat(self.workspace, requested_mode="verify", changed_paths=[relative])
+        self.assertTrue(result["verified"], result)
+        return relative
+
+    def test_success_report_without_acceptance_is_searchable_but_never_accepts(self):
+        self.report()
+        coverage = self.coverage()
+        for criterion in ("CRIT_KAIROS_002", "CRIT_KAIROS_003"):
+            self.assertFalse(coverage[criterion]["requirements_met"])
+            self.assertEqual(coverage[criterion]["accepted_report_count"], 0)
+            self.assertGreaterEqual(coverage[criterion]["unbound_success_report_count"], 1)
+        with closing(self.database.connect(read_only=True)) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT DISTINCT coverage_state FROM goal_coverage WHERE artifact_id='REPORT_BOUND_001'"
+            ).fetchall()[0][0], "referenced")
+        self.assertEqual(search_database(self.database, "REPORT_BOUND_001", record_trace=False)["primary"]["artifact_id"], "REPORT_BOUND_001")
+
+    def test_only_explicit_selected_criterion_is_accepted(self):
+        self.report(accepted=("CRIT_KAIROS_002",))
+        coverage = self.coverage()
+        self.assertTrue(coverage["CRIT_KAIROS_002"]["requirements_met"])
+        self.assertEqual(coverage["CRIT_KAIROS_002"]["accepted_report_count"], 1)
+        self.assertFalse(coverage["CRIT_KAIROS_003"]["requirements_met"])
+        with closing(self.database.connect(read_only=True)) as connection:
+            row = connection.execute(
+                "SELECT section_id,evidence_note FROM goal_coverage WHERE artifact_id='REPORT_BOUND_001' AND criterion_id='CRIT_KAIROS_002'"
+            ).fetchone()
+        self.assertEqual(row["section_id"], "s-evidence")
+        self.assertEqual(read_json(self.workspace / ".kairos/goal_manifest.json")["schema"], "kairos-goal-reconciliation-manifest/v1")
+        import json
+        self.assertEqual(json.loads(row["evidence_note"])["status"], "CURRENT")
+
+    def test_goal_contract_edit_invalidates_read_and_native_sql_without_repromoting_report(self):
+        self.report(accepted=("CRIT_KAIROS_002",))
+        with closing(self.database.connect(read_only=True)) as connection:
+            receipts = [tuple(row) for row in connection.execute(
+                "SELECT receipt_id,receipt_json FROM promotion_receipts WHERE artifact_id='REPORT_BOUND_001'")]
+        goal = self.goal()
+        goal["milestones"][0]["criteria"][1]["evidence_required"] += " New required counterexample."
+        atomic_write_json(self.workspace / "goals/GOAL_KAIROS_001.json", goal)
+        result = run_heartbeat(self.workspace, requested_mode="verify", use_reconciliation=True)
+        self.assertTrue(result["verified"], result)
+        coverage = self.coverage()["CRIT_KAIROS_002"]
+        self.assertFalse(coverage["requirements_met"])
+        self.assertEqual(coverage["stale_acceptance_count"], 1)
+        with closing(self.database.connect(read_only=True)) as connection:
+            self.assertEqual([tuple(row) for row in connection.execute(
+                "SELECT receipt_id,receipt_json FROM promotion_receipts WHERE artifact_id='REPORT_BOUND_001'")], receipts)
+            self.assertEqual(connection.execute(
+                "SELECT coverage_state FROM goal_coverage WHERE artifact_id='REPORT_BOUND_001' AND criterion_id='CRIT_KAIROS_002'"
+            ).fetchone()[0], "referenced")
+
+    def test_legacy_sql_migration_is_idempotent_and_read_does_not_trust_old_success_rows(self):
+        from kairos.goals import sync_goal_files
+        self.report()
+        # Only this disposable projection simulates the pre-fix implicit rows.
+        with closing(self.database.connect()) as connection:
+            connection.execute("UPDATE goal_coverage SET coverage_state='evidenced',evidence_note='legacy implicit success' WHERE artifact_id='REPORT_BOUND_001'")
+            connection.commit()
+        self.assertFalse(self.coverage()["CRIT_KAIROS_002"]["requirements_met"])
+        sync_goal_files(self.workspace, self.database)
+        with closing(self.database.connect(read_only=True)) as connection:
+            first = [tuple(row) for row in connection.execute("SELECT * FROM goal_coverage ORDER BY criterion_id,artifact_id,section_id")]
+        self.database = KnowledgeDatabase(database_path(self.workspace))
+        sync_goal_files(self.workspace, self.database)
+        with closing(self.database.connect(read_only=True)) as connection:
+            second = [tuple(row) for row in connection.execute("SELECT * FROM goal_coverage ORDER BY criterion_id,artifact_id,section_id")]
+        self.assertEqual(second, first)
+        self.assertFalse(self.coverage()["CRIT_KAIROS_002"]["requirements_met"])
+
+    def test_reconciliation_failure_rolls_back_then_native_restart_recovers(self):
+        from kairos.goals import project_goal_coverage, sync_goal_files
+        self.report()
+        with closing(self.database.connect()) as connection:
+            connection.execute("UPDATE goal_coverage SET coverage_state='evidenced',evidence_note='legacy' WHERE artifact_id='REPORT_BOUND_001'")
+            connection.commit()
+            before = [tuple(row) for row in connection.execute("SELECT * FROM goal_coverage ORDER BY criterion_id,artifact_id,section_id")]
+        def interrupted(connection, metadata, now):
+            result = project_goal_coverage(connection, metadata, now)
+            if metadata["id"] == "REPORT_BOUND_001":
+                raise RuntimeError("injected reconciliation interruption")
+            return result
+        with patch("kairos.goals.project_goal_coverage", side_effect=interrupted):
+            with self.assertRaisesRegex(RuntimeError, "injected reconciliation"):
+                sync_goal_files(self.workspace, self.database)
+        with closing(self.database.connect(read_only=True)) as connection:
+            self.assertEqual([tuple(row) for row in connection.execute("SELECT * FROM goal_coverage ORDER BY criterion_id,artifact_id,section_id")], before)
+        self.assertFalse(self.coverage()["CRIT_KAIROS_002"]["requirements_met"])
+        self.database = KnowledgeDatabase(database_path(self.workspace))
+        sync_goal_files(self.workspace, self.database)
+        with closing(self.database.connect(read_only=True)) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT DISTINCT coverage_state FROM goal_coverage WHERE artifact_id='REPORT_BOUND_001'"
+            ).fetchall()[0][0], "referenced")
+
+    def test_contract_hash_binds_semantics_and_criterion_but_not_lifecycle(self):
+        from kairos.goals import criterion_contract_sha256, GoalError
+        import json
+        goal = self.goal()
+        original = criterion_contract_sha256(goal, "CRIT_KAIROS_002")
+        self.assertNotEqual(original, criterion_contract_sha256(goal, "CRIT_KAIROS_003"))
+        self.assertEqual(original, criterion_contract_sha256(json.loads(json.dumps(goal, indent=4)), "CRIT_KAIROS_002"))
+        closed = json.loads(json.dumps(goal))
+        closed["state"] = "completed"
+        for milestone in closed["milestones"]:
+            milestone["state"] = "completed"
+            for criterion in milestone["criteria"]:
+                criterion["state"] = "completed"
+        self.assertEqual(original, criterion_contract_sha256(closed, "CRIT_KAIROS_002"))
+        changed = json.loads(json.dumps(goal))
+        changed["objective"] += " Additional contractual obligation."
+        self.assertNotEqual(original, criterion_contract_sha256(changed, "CRIT_KAIROS_002"))
+        with self.assertRaises(GoalError):
+            criterion_contract_sha256(goal, "CRIT_NOT_PRESENT")
+
+    def test_real_reconciliation_process_death_preserves_projection_then_native_retry_migrates(self):
+        import subprocess, sys
+        from pathlib import Path
+        from kairos.goals import sync_goal_files
+        self.report()
+        with closing(self.database.connect()) as connection:
+            connection.execute("UPDATE goal_coverage SET coverage_state='evidenced',evidence_note='legacy' WHERE artifact_id='REPORT_BOUND_001'")
+            connection.commit()
+            before = [tuple(row) for row in connection.execute("SELECT * FROM goal_coverage ORDER BY criterion_id,artifact_id,section_id")]
+        script = '''
+import os,sys
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0,sys.argv[1])
+from kairos.database import KnowledgeDatabase
+from kairos.goals import project_goal_coverage,sync_goal_files
+from kairos.workspace import database_path
+workspace=Path(sys.argv[2])
+def interrupted(connection,metadata,now):
+    result=project_goal_coverage(connection,metadata,now)
+    if metadata['id']=='REPORT_BOUND_001':
+        os._exit(74)
+    return result
+with patch('kairos.goals.project_goal_coverage',side_effect=interrupted):
+    sync_goal_files(workspace,KnowledgeDatabase(database_path(workspace)))
+'''
+        result = subprocess.run([sys.executable, "-B", "-c", script,
+            str(Path(__file__).resolve().parents[1]), str(self.workspace)], capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 74, result.stderr.decode(errors="replace"))
+        with closing(self.database.connect(read_only=True)) as connection:
+            self.assertEqual([tuple(row) for row in connection.execute("SELECT * FROM goal_coverage ORDER BY criterion_id,artifact_id,section_id")], before)
+        self.assertFalse(self.coverage()["CRIT_KAIROS_002"]["requirements_met"])
+        sync_goal_files(self.workspace, self.database)
+        with closing(self.database.connect(read_only=True)) as connection:
+            self.assertEqual(connection.execute("SELECT DISTINCT coverage_state FROM goal_coverage WHERE artifact_id='REPORT_BOUND_001'").fetchall()[0][0], "referenced")
+
+    def test_completed_legacy_criterion_requires_explicit_current_contract_migration(self):
+        from kairos.goals import sync_goal_files
+        from kairos.health import health_audit
+        self.report()
+        goal = self.goal()
+        goal["milestones"][0]["criteria"][1]["state"] = "completed"
+        atomic_write_json(self.workspace / "goals/GOAL_KAIROS_001.json", goal)
+        sync_goal_files(self.workspace, self.database)
+        self.assertEqual(self.coverage()["CRIT_KAIROS_002"]["declared_state"], "completed")
+        self.assertFalse(self.coverage()["CRIT_KAIROS_002"]["requirements_met"])
+        self.assertTrue(any("CRIT_KAIROS_002" in failure for failure in health_audit(self.workspace)["failures"]))
+        self.report(accepted=("CRIT_KAIROS_002",), identity="REPORT_MIGRATED_001")
+        self.assertTrue(self.coverage()["CRIT_KAIROS_002"]["requirements_met"])
+        self.assertFalse(any("CRIT_KAIROS_002" in failure for failure in health_audit(self.workspace)["failures"]))
+
+    def test_missing_projected_evidence_section_never_accepts_a_current_binding(self):
+        from kairos.goals import GoalError, sync_goal_files
+        self.report(accepted=("CRIT_KAIROS_002",))
+        # Corrupt only this isolated derived projection; keep source unchanged.
+        with closing(self.database.connect()) as connection:
+            connection.execute("DELETE FROM sections WHERE artifact_id='REPORT_BOUND_001' AND section_id='s-evidence'")
+            connection.commit()
+        self.assertFalse(self.coverage()["CRIT_KAIROS_002"]["requirements_met"])
+        with self.assertRaisesRegex(GoalError, "acceptance section is absent"):
+            sync_goal_files(self.workspace, self.database)
+
+    def test_source_only_native_rebuild_preserves_explicit_acceptance(self):
+        import shutil, tempfile
+        from pathlib import Path
+        from kairos.cli import build_parser, execute
+        from kairos.goals import coverage_report
+        self.report(accepted=("CRIT_KAIROS_002",))
+        with tempfile.TemporaryDirectory(prefix="criterion-rebuild-") as directory:
+            rebuilt = Path(directory) / "workspace"
+            rebuilt.mkdir()
+            shutil.copy2(self.workspace / "AGENTS.md", rebuilt / "AGENTS.md")
+            (rebuilt / ".kairos").mkdir()
+            shutil.copy2(self.workspace / ".kairos/config.json", rebuilt / ".kairos/config.json")
+            for root in ("tasks", "reports", "bugs", "code", "decisions", "research", "docs", "goals"):
+                if (self.workspace / root).exists():
+                    shutil.copytree(self.workspace / root, rebuilt / root)
+            result, code = execute(build_parser().parse_args(["rebuild-derived", "--workspace", str(rebuilt)]))
+            self.assertEqual(code, 0, result)
+            coverage = {row["criterion_id"]: row for row in coverage_report(KnowledgeDatabase(database_path(rebuilt)))}
+            self.assertTrue(coverage["CRIT_KAIROS_002"]["requirements_met"])
+            self.assertFalse(coverage["CRIT_KAIROS_003"]["requirements_met"])
+
+    def test_missing_stale_malformed_and_partial_bindings_cannot_accept(self):
+        from kairos.frontmatter import split_frontmatter, validate_metadata, HeaderError
+        from kairos.promoter import prepare_document, PromotionError
+        import copy
+        relative = self.report(accepted=("CRIT_KAIROS_002",))
+        metadata = split_frontmatter((self.workspace / relative).read_text(encoding="utf-8")).metadata
+        for mutation in ("state", "foreign", "duplicate", "digest", "field"):
+            invalid = copy.deepcopy(metadata)
+            if mutation == "state":
+                invalid["state"] = "partial"
+            elif mutation == "foreign":
+                invalid["criterion_acceptance"][0]["criterion_id"] = "CRIT_NOT_DECLARED"
+            elif mutation == "duplicate":
+                invalid["criterion_acceptance"] *= 2
+            elif mutation == "digest":
+                invalid["criterion_acceptance"][0]["contract_sha256"] = "0"
+            else:
+                invalid["criterion_acceptance"][0]["invented_permission"] = True
+            with self.subTest(mutation=mutation):
+                with self.assertRaises(HeaderError):
+                    validate_metadata(invalid)
+        text = (self.workspace / relative).read_text(encoding="utf-8")
+        atomic_write_text(self.workspace / relative, text.replace('evidence_section = "s-evidence"', 'evidence_section = "s-absent"'))
+        with self.assertRaises(PromotionError):
+            prepare_document(self.workspace / relative, self.workspace)
+
+    def test_native_report_cli_requires_explicit_unique_selected_acceptance(self):
+        from kairos.cli import build_parser, execute
+        from kairos.frontmatter import split_frontmatter
+        args = ["new-report", "--workspace", str(self.workspace), "--id", "REPORT_CLI_BOUND_001", "--task", "TASK_0001",
+                "--title", "Explicit native acceptance", "--goal", "GOAL_KAIROS_001", "--milestone", "MILESTONE_KAIROS_01",
+                "--criteria", "CRIT_KAIROS_002,CRIT_KAIROS_003", "--state", "success",
+                "--outcome", "The explicitly named fixture criterion passes.", "--evidence", "Bound fixture evidence only.",
+                "--accept-criterion", "CRIT_KAIROS_002"]
+        result, code = execute(build_parser().parse_args(args))
+        self.assertEqual(code, 0, result)
+        self.assertTrue(self.coverage()["CRIT_KAIROS_002"]["requirements_met"])
+        self.assertFalse(self.coverage()["CRIT_KAIROS_003"]["requirements_met"])
+        path = self.workspace / "reports/report_CLI_BOUND_001.md"
+        self.assertEqual(len(split_frontmatter(path.read_text(encoding="utf-8")).metadata["criterion_acceptance"]), 1)
+        duplicate = args.copy()
+        duplicate[duplicate.index("REPORT_CLI_BOUND_001")] = "REPORT_CLI_DUPLICATE_001"
+        with self.assertRaises(ValueError):
+            execute(build_parser().parse_args(duplicate + ["--accept-criterion", "CRIT_KAIROS_002"]))
+        self.assertFalse((self.workspace / "reports/report_CLI_DUPLICATE_001.md").exists())
+
 if __name__ == "__main__":
     unittest.main()

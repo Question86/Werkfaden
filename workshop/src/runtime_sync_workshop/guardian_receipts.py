@@ -227,6 +227,14 @@ class GuardianReceiptMixin:
             snapshot = snapshots[relative]
             if stat.st_size != snapshot.get("size") or stat.st_mtime_ns != snapshot.get("mtime_ns"):
                 raise WorkshopError("GUARDIAN_SOURCE_SNAPSHOT_CHANGED", "inspected file changed after source permit issuance")
+            expected_sha = snapshot.get("sha256")
+            if not isinstance(expected_sha, str) or re.fullmatch(r"[0-9a-f]{64}", expected_sha) is None:
+                raise WorkshopError("GUARDIAN_SOURCE_SNAPSHOT_UNBOUND", "fresh native source evidence requires its raw-byte snapshot SHA-256")
+            raw = inspected.read_bytes()
+            after = inspected.stat()
+            if (len(raw) != snapshot["size"] or after.st_size != snapshot["size"]
+                    or after.st_mtime_ns != snapshot["mtime_ns"] or sha256_bytes(raw) != expected_sha):
+                raise WorkshopError("GUARDIAN_SOURCE_SNAPSHOT_CHANGED", "inspected bytes differ from the exact source permit snapshot")
             selected = [match for match in matches if match["path"] == relative]
             if inspected.is_relative_to(workspace) and codebase != workspace:
                 mapping = ledger_aliases().get(inspected)
@@ -235,7 +243,6 @@ class GuardianReceiptMixin:
                 if positive is not True:
                     raise WorkshopError("GUARDIAN_SOURCE_LEDGER_NEGATIVE_UNSUPPORTED", "decorated ledger absence is not raw-source regex absence")
                 bindings, document_sha = mapping
-                raw = inspected.read_bytes()
                 text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
                 if sha256_text(text) != document_sha:
                     raise WorkshopError("GUARDIAN_SOURCE_LEDGER_CHANGED", "implementation ledger differs from its native projection")
@@ -274,7 +281,6 @@ class GuardianReceiptMixin:
                 if not inspected.is_relative_to(codebase):
                     raise WorkshopError("GUARDIAN_SOURCE_ROOT_MISMATCH", "raw inspected file is outside its bound codebase")
                 source_relative = inspected.relative_to(codebase).as_posix()
-                raw = inspected.read_bytes()
                 facts_by_path[source_relative] = {"path": source_relative, "sha256": sha256_bytes(raw), "bytes": len(raw),
                                                  "inspection_path": relative, "source_view": "raw"}
                 normalized_matches.extend({**match, "path": source_relative} for match in selected)

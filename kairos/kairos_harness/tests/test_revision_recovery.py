@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import unittest
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
 
 from kairos.backup import BackupError, create_backup, recover_artifact_revisions
 from kairos.database import KnowledgeDatabase
@@ -14,6 +18,95 @@ from support import WorkspaceTestCase
 
 
 class RevisionRecoveryTests(WorkspaceTestCase):
+    def _check_backup_lifetime(self, stage=None) -> None:
+        real_sql_connect = sqlite3.connect
+        real_public_connect = KnowledgeDatabase.connect
+        source_scope = False
+        handles = []
+        backup_calls = []
+        fault_hits = []
+        fault = sqlite3.OperationalError(f"isolated backup {stage}")
+
+        class TrackedConnection(sqlite3.Connection):
+            def backup(self, target, *, pages=-1, progress=None, name="main", sleep=0.250):
+                backup_calls.append((pages, sleep))
+                if stage == "backup":
+                    fault_hits.append(stage)
+                    raise fault
+                return super().backup(target, pages=pages, progress=progress, name=name, sleep=sleep)
+
+            def close(self):
+                super().close()
+                if self.role == "destination" and stage == "destination_close" and not self.close_faulted:
+                    self.close_faulted = True
+                    fault_hits.append(stage)
+                    raise fault
+
+        def public_connect(database, *args, **kwargs):
+            nonlocal source_scope
+            if not kwargs.get("read_only"):
+                return real_public_connect(database, *args, **kwargs)
+            source_scope = True
+            try:
+                return real_public_connect(database, *args, **kwargs)
+            finally:
+                source_scope = False
+
+        def connect(path, *args, **kwargs):
+            is_destination = (
+                isinstance(path, Path) and path.name == "kairos.db"
+                and path.parent.name.startswith(".BACKUP_") and path.parent.name.endswith(".partial")
+            )
+            if not source_scope and not is_destination:
+                return real_sql_connect(path, *args, **kwargs)
+            role = "source" if source_scope else "destination"
+            if stage == role + "_open":
+                fault_hits.append(stage)
+                raise fault
+            connection = real_sql_connect(path, *args, factory=TrackedConnection, **kwargs)
+            connection.role = role
+            connection.close_faulted = False
+            handles.append(connection)
+            return connection
+
+        try:
+            with patch.object(KnowledgeDatabase, "connect", public_connect), patch("sqlite3.connect", side_effect=connect):
+                if stage is None:
+                    result = create_backup(self.workspace)
+                    self.assertTrue(result["verification"]["verified"])
+                else:
+                    with self.assertRaises(sqlite3.OperationalError) as caught:
+                        create_backup(self.workspace)
+                    self.assertIs(caught.exception, fault)
+                    self.assertEqual(fault_hits, [stage])
+            expected = 0 if stage == "source_open" else 1 if stage == "destination_open" else 2
+            self.assertEqual(len(handles), expected)
+            for connection in handles:
+                with self.assertRaises(sqlite3.ProgrammingError):
+                    connection.execute("SELECT 1")
+            self.assertEqual(backup_calls, [] if stage in {"source_open", "destination_open"} else [(128, 0.05)])
+            self.assertEqual(list((self.workspace / "backups").glob(".*.partial")), [])
+            with closing(real_sql_connect(database_path(self.workspace))) as source:
+                self.assertGreater(source.execute("SELECT count(*) FROM artifacts").fetchone()[0], 0)
+        finally:
+            for connection in handles:
+                sqlite3.Connection.close(connection)
+
+    def test_source_factory_failure_leaves_no_partial_backup(self) -> None:
+        self._check_backup_lifetime("source_open")
+
+    def test_destination_factory_failure_closes_source(self) -> None:
+        self._check_backup_lifetime("destination_open")
+
+    def test_backup_failure_closes_source_and_destination(self) -> None:
+        self._check_backup_lifetime("backup")
+
+    def test_destination_close_failure_still_closes_source(self) -> None:
+        self._check_backup_lifetime("destination_close")
+
+    def test_successful_backup_closes_pair_and_verifies_package(self) -> None:
+        self._check_backup_lifetime()
+
     def _task_revision_two_backup(self) -> tuple[str, KnowledgeDatabase]:
         path = self.workspace / "tasks" / "task_TASK_0001.md"
         revised = path.read_text(encoding="utf-8").replace(

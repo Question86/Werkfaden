@@ -2,13 +2,13 @@
 schema = "kairos-context/v1"
 id = "KAIROS_HYPOTHESIS_TO_PATCH_LOOP"
 type = "documentation"
-revision = 4
+revision = 6
 state = "active"
 authority = "operating_contract"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_HYPOTHESIS_TO_PATCH_LOOP"
-updated_at = "2026-10-30T01:33:38Z"
-capsule = "Binding investigation loop with Memory preflight before every state and a multi-transaction patch session after causal proof."
+updated_at = "2026-11-08T23:01:56Z"
+capsule = "Investigation ordering and exact proof remain bounded to applicable investigations; standard restart/resume follows current.json without automatically restarting Guardian state."
 claim_boundary = "This contract owns investigation and mutation ordering; it does not prove a hypothesis, current source bytes, Runtime outcome, test result, or completion claim."
 entities = ["KAIROS", "KAIROS_HYPOTHESIS_TO_PATCH_LOOP", "Werkfaden Investigation Guardian", "patch-session", "falsification"]
 facets = ["investigation", "falsification", "memory-verification", "patch-session", "retrieval", "source-inspection"]
@@ -44,6 +44,7 @@ expected = "KAIROS_HYPOTHESIS_TO_PATCH_LOOP#s-loop"
 required_top_k = 5
 
 [refs]
+loop_index = "[ref:docs/LLM_LOOP_GOVERNANCE_INDEX.md#s-preflight|id:WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX|v:dynamic|rel:requires|tags:loop,preflight|src:framework]"
 +++
 # Hypothesis-to-Patch Loop
 
@@ -91,6 +92,8 @@ No later state may be entered early. A failed falsifier or newly discovered owne
 
 The Memory rule is temporal: verification must occur **before** the model performs the state action.
 
+Session entry and resumption are owned by [ref:workspace/docs/START_HERE_AGENT.md#s-start|id:KAIROS_AGENT_ENTRYPOINT|v:dynamic|rel:requires|tags:entry,resume|src:framework]. Read current.json and continue its existing task/frontier before selecting an investigation. Restart, resume and context compaction do not themselves restart this sequence or require a new Guardian ticket. The state-ticket protocol below applies to an applicable configured Guardian investigation and its operations; it is not a blanket startup gate.
+
 ```text
 guard-enter STATE
 -> Guardian resolves configured state-relevant Memory selectors
@@ -100,6 +103,8 @@ guard-enter STATE
 -> resulting receipts/evidence are bound to that ticket
 -> guard-step / checkout / close consumes the same ticket
 ```
+
+Personal Memory is frozen structural kickoff/navigation context under the current Human instruction. Do not update it, its journal, verifier, seal or adapter while maintaining project rules. Current working rules are owned by framework `workspace/docs/`, reached through the central loop index; Memory never overrides those sources or live project state. Existing Guardian selector validation remains mandatory; an unresolved selector is a configuration/admission gap, not permission to invent a passage or change the frozen Memory.
 
 A project-specific fact that would otherwise be guessed, inferred, assumed or remembered becomes a verification question. Remembered conversation context is not verification. If Memory says a fact is live-owned, the named live authority must be checked.
 
@@ -160,7 +165,7 @@ Challenge the map: if it is complete, there must not be another relevant produce
 
 Before source bytes, predict exact file, symbol/section, expected defect signature and legitimate refuting shape. Under Guardian enforcement, the supported KAIROS source-permit/source-search API refuses ordinary exact-source escalation unless the active gate is `EXACT_SOURCE`; exception permits are not admissible as proof.
 
-Accepted SIR evidence must be current, task/criterion aligned, state-ticket bound, stable, non-truncated and created after the state Memory preflight. Exact matches create bounded edit windows used later by the Workshop guard.
+Accepted SIR evidence must be current, task/criterion aligned, state-ticket bound, stable, non-truncated and created after the state Memory preflight. Exact matches create bounded edit windows used later by the Workshop guard. Before consuming proof, Guardian requires the permit snapshot's valid raw-byte SHA-256 and rereads those exact bytes, also checking size and modification time before/after the read. Same-size/same-time substitution is refused for raw source and managed-ledger input. Historical coarse receipts remain history and need fresh native inspection for new proof; do not fabricate a hash or upgrade an old receipt.
 
 <a id="s-prove"></a>
 ## PROVE
@@ -206,7 +211,9 @@ When all proven scope is consumed, `guard-enter HEARTBEAT` precedes patch close.
 
 Then `guard-enter FRESH_RUN` occurs **before** the real Runtime execution. `guard-fresh-run` accepts only a content-bound receipt tied to the final package, closing heartbeat, Guardian state ticket/head, executor, artifacts, active-criterion problem evidence and any project-required validation receipts.
 
-Fresh-run outcome may be `FIXED`, `STILL_PRESENT` or `INCONCLUSIVE`. In every case the old investigative frontier closes and the next investigation starts from fresh evidence at the top.
+Fresh-run outcome may be `FIXED`, `STILL_PRESENT` or `INCONCLUSIVE`. Closing that investigative frontier does not accept the task, deployment or full test catalog. Maintain the existing factual report and affected implementation/bug/task documents through verified promotion.
+
+After authorized patch deployment, the required next sequence is: verify the exact installed epoch against the project-bound complete test catalog and current health requirements; promote the actual results; then reassess the existing Human requirement using fresh evidence. Failed or inconclusive results return to that unresolved requirement. A new requirement must come from its Human/goal owner. No catalog, release command, deployment target or next task may be guessed. Use the index sections s-full-verification and s-next-requirements for their exact owners. The native fresh-run terminal state alone does not yet enforce this full successor; keep the implementation/acceptance gap open until its state and negative tests prove it.
 
 <a id="s-context-discipline"></a>
 ## CONTEXT DISCIPLINE

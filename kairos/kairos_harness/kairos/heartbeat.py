@@ -102,6 +102,44 @@ def _validated_metrics(metrics: dict[str, Any] | None) -> dict[str, Any]:
     return result
 
 
+def _recovered_task_preference(workspace, database, active_task):
+    """Reuse the latest verified heartbeat's explicit choice for the recovered task."""
+    records = (read_json(path) for path in (workspace / ".kairos" / "heartbeats").glob("HB_*.json"))
+    latest = max((item for item in records if item.get("verified")),
+                 key=lambda item: (item["created_at"], item["sequence"]), default={})
+    if latest:
+        pair = latest.get("explicit_task_criterion")
+        return pair if isinstance(pair, list) and len(pair) == 2 and pair[0] == active_task else None
+
+    # A verified backup or sealed snapshot may lack the rolling heartbeat files.
+    # Only use a unique explicit choice from already admitted handoff contracts.
+    from .governance import last_task_handoff
+    from .promoter import prepare_document
+    with closing(database.connect(read_only=True)) as connection:
+        predecessors = connection.execute(
+            """SELECT DISTINCT a.path FROM artifacts a JOIN relations r ON r.source_artifact_id=a.artifact_id
+               WHERE a.document_type='task' AND a.state='superseded'
+               AND r.target_artifact_id=? AND r.predicate='next'""", (active_task,),
+        ).fetchall()
+    choices = set()
+    for row in predecessors:
+        handoff = last_task_handoff(prepare_document(resolve_workspace_path(workspace, row["path"]), workspace))
+        criterion = handoff.get("request", {}).get("criterion")
+        if handoff.get("command") == "supersede-task" and handoff.get("successor") == active_task and criterion:
+            choices.add(criterion)
+    if len(choices) > 1:
+        raise HeartbeatError("recovery found conflicting explicit successor criteria without a heartbeat route")
+    return [active_task, choices.pop()] if choices else None
+
+
+def _task_criteria(database, task):
+    with closing(database.connect(read_only=True)) as connection:
+        row = connection.execute(
+            "SELECT metadata_json FROM artifacts WHERE artifact_id=? AND document_type='task'", (task,)
+        ).fetchone()
+    return json.loads(row["metadata_json"]).get("criteria", []) if row else []
+
+
 def _first_unmet_criterion_for_active_task(
     database: KnowledgeDatabase,
     active_task: str | None,
@@ -114,23 +152,8 @@ def _first_unmet_criterion_for_active_task(
     """
     if not active_task:
         return None
-    connection = database.connect(read_only=True)
-    try:
-        row = connection.execute(
-            """
-            SELECT metadata_json
-            FROM artifacts
-            WHERE artifact_id=? AND document_type='task'
-            """,
-            (active_task,),
-        ).fetchone()
-    finally:
-        connection.close()
-    if not row:
-        return None
-    metadata = json.loads(row["metadata_json"])
     unmet_ids = {str(item["criterion_id"]) for item in unmet}
-    for criterion_id in metadata.get("criteria", []):
+    for criterion_id in _task_criteria(database, active_task):
         if criterion_id in unmet_ids:
             return str(criterion_id)
     return None
@@ -395,11 +418,27 @@ def _run_heartbeat_locked(
                 activation_result["activated"] = True
             current_unmet = unmet_required_criteria(database)
             state["evidence_gap_count"] = len(current_unmet)
-            state["active_criterion"] = _first_unmet_criterion_for_active_task(
-                database,
-                state.get("active_task"),
-                current_unmet,
-            )
+            from .governance import task_transition_route
+            transition_route = task_transition_route(database, receipts)
+            if transition_route is not None:
+                selection, select_successor = transition_route
+                state.update(selection)
+                if select_successor:
+                    state["explicit_task_criterion"] = [selection["active_task"], selection["active_criterion"]]
+            else:
+                if trigger == "recovery:derived-rebuild":
+                    preferred = _recovered_task_preference(workspace, database, state.get("active_task"))
+                    if preferred:
+                        state["explicit_task_criterion"] = preferred
+                        state["active_criterion"] = preferred[1]
+                preferred = state.get("explicit_task_criterion")
+                if not (preferred and preferred == [state.get("active_task"), state.get("active_criterion")]
+                        and any(row["criterion_id"] == preferred[1] for row in current_unmet)
+                        and preferred[1] in _task_criteria(database, preferred[0])):
+                    state.pop("explicit_task_criterion", None)
+                    state["active_criterion"] = _first_unmet_criterion_for_active_task(
+                        database, state.get("active_task"), current_unmet,
+                    )
             projection_state = dict(state)
             projection_state["lifecycle"] = "BLOCKED" if reconciliation.missing else "ACTIVE"
             projection_state["mode"] = mode
@@ -481,6 +520,7 @@ def _run_heartbeat_locked(
         "trigger": trigger,
         "governance_attribution": governance_attribution,
         "task_activation": activation_result,
+        "explicit_task_criterion": state.get("explicit_task_criterion"),
         "changed_candidates": sorted(candidates),
         "changed_goal_sources": sorted(
             {

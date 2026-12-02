@@ -39,6 +39,8 @@ def _add_guard_args(parser: argparse.ArgumentParser) -> None:
 
 def _parser() -> argparse.ArgumentParser:
     parser = _legacy._parser()
+    parser.add_argument("--expected-scope-file", default="",
+                        help="reviewed werkfaden-operation-scope/v1 contract; reject changed project/task identity")
     sub = _subparsers(parser)
 
     guard_start = sub.add_parser(
@@ -171,16 +173,31 @@ def _parser() -> argparse.ArgumentParser:
     if "tx-note" not in sub.choices:
         command = sub.add_parser("tx-note", help="append an explicitly evidenced, non-authoritative finding or reuse annotation to a TX")
         command.add_argument("transaction_id")
-        command.add_argument("--kind", required=True, choices=("observation", "hypothesis", "failure", "reused_candidate", "discarded_candidate", "next_action", "verification"))
+        command.add_argument("--kind", required=True, choices=("observation", "hypothesis", "failure", "reused_candidate", "discarded_candidate", "next_action", "verification", "review_correction"))
         command.add_argument("--summary", required=True)
         command.add_argument("--evidence", required=True)
         command.add_argument("--atomic-id", default="")
         command.add_argument("--source-tx", default="")
+        command.add_argument("--correction", help="bounded reason-only correction request JSON; requires review_correction kind")
     if "tx-recycle-status" not in sub.choices:
         command = sub.add_parser("tx-recycle-status", help="inspect the live TX pool and derive the KAIROS recycling frontier")
         command.add_argument("--refresh-loop", action="store_true", help="also refresh derived KAIROS Loop Gate and current.json")
     if "tx-space-audit" not in sub.choices:
         sub.add_parser("tx-space-audit", help="read-only byte census of materialized TX, vault, reports, receipts and SQLite")
+    if "tx-history-preview" not in sub.choices:
+        command = sub.add_parser("tx-history-preview", help="measure exact self-contained changed-byte representations for one materialized native unit; no archival or retirement authority")
+        command.add_argument("transaction_id")
+        command.add_argument("--path", required=True, help="exact path from the native changed-unit inventory")
+    command = sub.add_parser("tx-history-read", help="read bounded committed information index, exact unit changes or frozen evidence; no rehydration")
+    command.add_argument("transaction_id")
+    selectors = command.add_mutually_exclusive_group()
+    selectors.add_argument("--path", default="", help="exact native changed-unit path")
+    selectors.add_argument("--evidence", default="", help="exact frozen evidence locator; requires --content-sha256")
+    command.add_argument("--content-sha256", default="")
+    command.add_argument("--offset", type=int, default=0, help="index rows, change spans or payload bytes, as declared by page_unit")
+    command.add_argument("--limit", type=int, default=32)
+    command.add_argument("--owners-offset", type=int, default=0)
+    command.add_argument("--owners-limit", type=int, default=32)
     if "tx-recycle-inspect" not in sub.choices:
         command = sub.add_parser("tx-recycle-inspect", help="hash exact changed TX files and create a decision-proposal template")
         command.add_argument("transaction_id")
@@ -239,6 +256,18 @@ def _require_guardian_checkout(engine: WorkshopEngine, arguments: argparse.Names
 
 def execute(arguments: argparse.Namespace) -> dict:
     engine = WorkshopEngine(Path(arguments.config))
+    expected_path = str(getattr(arguments, "expected_scope_file", "") or "")
+    if expected_path:
+        path = Path(expected_path)
+        from .util import reject_link_components
+        reject_link_components(path, label="expected operation scope")
+        if not path.is_file() or path.stat().st_size > 65536:
+            raise WorkshopError("TX_OPERATION_SCOPE_INVALID", "scope contract must be a bounded regular JSON file")
+        try:
+            expected = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise WorkshopError("TX_OPERATION_SCOPE_INVALID", "cannot read operation scope contract") from exc
+        engine.bind_operation_scope(expected)
     command = arguments.command
     if command == "framework-documents-plan":
         return engine.framework_documents_plan(Path(arguments.candidate_root))
@@ -330,6 +359,13 @@ def execute(arguments: argparse.Namespace) -> dict:
         return engine.transaction_pool_status(refresh_loop=arguments.refresh_loop)
     if command == "tx-space-audit":
         return engine.transaction_storage_audit()
+    if command == "tx-history-preview":
+        return engine.preview_history_change(arguments.transaction_id, arguments.path)
+    if command == "tx-history-read":
+        return engine.read_transaction_history(arguments.transaction_id, path=arguments.path,
+            evidence=arguments.evidence, content_sha256=arguments.content_sha256,
+            offset=arguments.offset, limit=arguments.limit,
+            owners_offset=arguments.owners_offset, owners_limit=arguments.owners_limit)
     if command == "tx-recycle-inspect":
         return engine.inspect_recycling(arguments.transaction_id, chunk_index=arguments.chunk_index, chunk_size=arguments.chunk_size)
     if command == "tx-recycle-submit":
@@ -343,9 +379,21 @@ def execute(arguments: argparse.Namespace) -> dict:
     if command == "tx-rehydrate":
         return engine.rehydrate_transaction(arguments.transaction_id, Path(arguments.manifest), Path(arguments.destination))
     if command == "tx-note":
+        correction = None
+        if arguments.correction:
+            from .util import reject_link_components
+            path = Path(arguments.correction)
+            reject_link_components(path, label="correction request")
+            if not path.is_file() or path.stat().st_size > 2 * 1024 * 1024:
+                raise WorkshopError("TX_CORRECTION_REQUEST_INVALID", "correction request is missing or exceeds byte budget")
+            try:
+                correction = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise WorkshopError("TX_CORRECTION_REQUEST_INVALID", "cannot read correction request JSON") from exc
         return engine.annotate_transaction(arguments.transaction_id, kind=arguments.kind,
                                            summary=arguments.summary, evidence=arguments.evidence,
-                                           atomic_id=arguments.atomic_id, source_tx=arguments.source_tx)
+                                           atomic_id=arguments.atomic_id, source_tx=arguments.source_tx,
+                                           correction=correction)
 
     if command == "checkout":
         guardian_id, ticket = _require_guardian_checkout(engine, arguments)
@@ -416,7 +464,7 @@ def execute(arguments: argparse.Namespace) -> dict:
             "bootstrap repair is a pre-seal maintenance path and is unavailable while Guardian enforcement is active",
         )
 
-    return _legacy.execute(arguments)
+    return _legacy.execute(arguments, engine=engine)
 
 
 def main(argv: list[str] | None = None) -> int:

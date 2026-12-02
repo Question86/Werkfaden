@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .database import KnowledgeDatabase
-from .util import atomic_write_json, json_dumps, prune_oldest_files, read_json, sha256_text, utc_now
+from .util import atomic_write_json, json_dumps, prune_oldest_files, read_json, sha256_bytes, sha256_text, utc_now
 from .workspace import load_config
 
 # Governed implementation lifted from the historical search_policy_v1.py.txt.
@@ -320,11 +320,17 @@ def load_search_policy_core() -> SimpleNamespace:
             total_bytes += int(stat.st_size)
             if total_bytes > MAX_SCOPE_BYTES:
                 raise SearchPolicyError(f"source scope exceeds {MAX_SCOPE_BYTES} bytes")
+            with path.open("rb") as stream:
+                raw = stream.read(MAX_FILE_BYTES + 1)
+            after = path.stat()
+            if len(raw) != stat.st_size or after.st_size != stat.st_size or after.st_mtime_ns != stat.st_mtime_ns:
+                raise SearchPolicyError(f"source changed during snapshot: {relative}")
             snapshot.append(
                 {
                     "path": relative,
                     "size": int(stat.st_size),
                     "mtime_ns": int(stat.st_mtime_ns),
+                    "sha256": sha256_bytes(raw),
                 }
             )
         return sorted(set(normalized_paths)), snapshot
@@ -353,32 +359,54 @@ def load_search_policy_core() -> SimpleNamespace:
         root: Path,
         snapshot: list[dict[str, Any]],
         patterns: list[str],
-    ) -> list[dict[str, Any]]:
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], bool]:
         compiled = [re.compile(pattern) for pattern in patterns]
         matches: list[dict[str, Any]] = []
+        ordinal = 0
         for item in snapshot:
             path = root / item["path"]
+            with path.open("rb") as stream:
+                raw = stream.read(MAX_FILE_BYTES + 1)
+            if len(raw) != item["size"] or sha256_bytes(raw) != item["sha256"]:
+                raise SearchPolicyError(f"source bytes changed during inspection: {item['path']}")
             try:
-                text = path.read_text(encoding="utf-8")
+                text = raw.decode("utf-8")
             except UnicodeDecodeError as exc:
                 raise SearchPolicyError(f"source file is not UTF-8 text: {item['path']}") from exc
             for line_number, line in enumerate(text.splitlines(), 1):
                 hit_patterns = [pattern.pattern for pattern in compiled if pattern.search(line)]
                 if not hit_patterns:
                     continue
-                matches.append(
-                    {
-                        "path": item["path"],
-                        "line": line_number,
-                        "patterns": hit_patterns,
-                        "text": line[:500],
-                    }
-                )
-                if len(matches) >= MAX_INSPECTION_MATCHES:
-                    break
-            if len(matches) >= MAX_INSPECTION_MATCHES:
-                break
-        return matches
+                line_hash = sha256_text(line)
+                for column in range(0, max(1, len(line)), 500):
+                    ordinal += 1
+                    if ordinal <= offset:
+                        continue
+                    if len(matches) == MAX_INSPECTION_MATCHES:
+                        return matches, True
+                    fragment = line[column:column + 500]
+                    matches.append({
+                        "path": item["path"], "line": line_number,
+                        "patterns": hit_patterns, "text": fragment,
+                        "column_start": column, "column_end": column + len(fragment),
+                        "line_characters": len(line), "line_sha256": line_hash,
+                    })
+        if offset and not matches:
+            raise SearchPolicyError("source page offset is beyond the matching source fragments")
+        return matches, False
+
+
+    def _validate_page(offset: int, expected_scope_sha256: str | None, scope_sha256: str) -> None:
+        if type(offset) is not int or not 0 <= offset <= MAX_SCOPE_BYTES + MAX_SCOPE_FILES:
+            raise SearchPolicyError("source page offset is outside the bounded source scope")
+        if offset and not expected_scope_sha256:
+            raise SearchPolicyError("a continuation requires the previous scope sha256")
+        if expected_scope_sha256 is not None:
+            if not isinstance(expected_scope_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_scope_sha256):
+                raise SearchPolicyError("expected source scope sha256 must be 64 lowercase hex characters")
+            if expected_scope_sha256 != scope_sha256:
+                raise SearchPolicyError("source page scope changed; restart inspection with a fresh first page")
 
 
     def _record_emergency_violation(
@@ -418,6 +446,8 @@ def load_search_policy_core() -> SimpleNamespace:
         reason: str,
         metadata_error: str,
         ttl_seconds: int = 300,
+        offset: int = 0,
+        expected_scope_sha256: str | None = None,
     ) -> dict[str, Any]:
         try:
             if not isinstance(reason, str) or not 12 <= len(reason.strip()) <= 1000:
@@ -437,6 +467,7 @@ def load_search_policy_core() -> SimpleNamespace:
                 raise SearchPolicyError("emergency metadata repair paths must be exact files")
             normalized_patterns = _validate_patterns(patterns)
             scope_sha256 = _scope_hash(snapshot, normalized_patterns)
+            _validate_page(offset, expected_scope_sha256, scope_sha256)
             issued = datetime.now(timezone.utc)
             expires = issued + timedelta(seconds=ttl_seconds)
             permit_id = "EMR_" + sha256_text(
@@ -456,6 +487,7 @@ def load_search_policy_core() -> SimpleNamespace:
                 "patterns": normalized_patterns,
                 "file_snapshot": snapshot,
                 "scope_sha256": scope_sha256,
+                "offset": offset,
                 "status": "ACTIVE",
                 "issued_at": _iso_time(issued),
                 "expires_at": _iso_time(expires),
@@ -509,7 +541,9 @@ def load_search_policy_core() -> SimpleNamespace:
             permit["status"] = "CONSUMED"
             permit["consumed_at"] = utc_now()
             atomic_write_json(permit_path, permit)
-            matches = _bounded_matches(root, snapshot, patterns)
+            offset = permit.get("offset", 0)
+            _validate_page(offset, permit["scope_sha256"], permit["scope_sha256"])
+            matches, more = _bounded_matches(root, snapshot, patterns, offset)
             _, after_snapshot = _scoped_files(root, paths)
             stable = _scope_hash(after_snapshot, patterns) == permit["scope_sha256"]
             inspection_id = "ESR_" + sha256_text(
@@ -526,7 +560,11 @@ def load_search_policy_core() -> SimpleNamespace:
                 "status": "VERIFIED" if stable else "BLOCKED",
                 "scope_stable": stable,
                 "match_count": len(matches),
-                "truncated": len(matches) >= MAX_INSPECTION_MATCHES,
+                "truncated": more,
+                "scope_sha256": permit["scope_sha256"],
+                "file_snapshot": snapshot,
+                "offset": offset,
+                "next_offset": offset + len(matches) if more else None,
                 "matches": matches,
                 "created_at": permit["consumed_at"],
             }
@@ -556,6 +594,8 @@ def load_search_policy_core() -> SimpleNamespace:
         patterns: list[str],
         reason: str,
         ttl_seconds: int = 300,
+        offset: int = 0,
+        expected_scope_sha256: str | None = None,
     ) -> dict[str, Any]:
         try:
             if purpose not in ALL_PURPOSES:
@@ -615,6 +655,7 @@ def load_search_policy_core() -> SimpleNamespace:
                     raise SearchPolicyError("exception paths must identify exact files, not directories")
             normalized_patterns = _validate_patterns(patterns)
             scope_sha256 = _scope_hash(snapshot, normalized_patterns)
+            _validate_page(offset, expected_scope_sha256, scope_sha256)
             issued = datetime.now(timezone.utc)
             expires = issued + timedelta(seconds=ttl_seconds)
             permit_id = "SIP_" + sha256_text(
@@ -634,6 +675,7 @@ def load_search_policy_core() -> SimpleNamespace:
                 "patterns": normalized_patterns,
                 "file_snapshot": snapshot,
                 "scope_sha256": scope_sha256,
+                "offset": offset,
                 "status": "ACTIVE",
                 "issued_at": _iso_time(issued),
                 "expires_at": _iso_time(expires),
@@ -732,7 +774,9 @@ def load_search_policy_core() -> SimpleNamespace:
                 if updated != 1:
                     raise SearchPolicyError("source inspection permit was consumed concurrently")
 
-            matches = _bounded_matches(root, current_snapshot, patterns)
+            offset = permit.get("offset", 0)
+            _validate_page(offset, row["scope_sha256"], row["scope_sha256"])
+            matches, more = _bounded_matches(root, current_snapshot, patterns, offset)
             _, after_snapshot = _scoped_files(root, paths)
             stable = _scope_hash(after_snapshot, patterns) == row["scope_sha256"]
             status = "VERIFIED" if stable else "BLOCKED"
@@ -751,7 +795,11 @@ def load_search_policy_core() -> SimpleNamespace:
                 "status": status,
                 "scope_stable": stable,
                 "match_count": len(matches),
-                "truncated": len(matches) >= MAX_INSPECTION_MATCHES,
+                "truncated": more,
+                "scope_sha256": row["scope_sha256"],
+                "file_snapshot": current_snapshot,
+                "offset": offset,
+                "next_offset": offset + len(matches) if more else None,
                 "matches": matches,
                 "created_at": consumed_at,
             }
@@ -805,6 +853,7 @@ def load_search_policy_core() -> SimpleNamespace:
         'prune_oldest_files': prune_oldest_files,
         'read_json': read_json,
         'sha256_text': sha256_text,
+        'sha256_bytes': sha256_bytes,
         'utc_now': utc_now,
         'load_config': load_config,
         'SearchPolicyError': SearchPolicyError,
@@ -831,6 +880,7 @@ def load_search_policy_core() -> SimpleNamespace:
         '_validate_patterns': _validate_patterns,
         '_scope_hash': _scope_hash,
         '_bounded_matches': _bounded_matches,
+        '_validate_page': _validate_page,
         '_record_emergency_violation': _record_emergency_violation,
         'issue_emergency_metadata_repair_permit': issue_emergency_metadata_repair_permit,
         'execute_emergency_source_search': execute_emergency_source_search,

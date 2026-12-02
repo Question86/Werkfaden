@@ -2,13 +2,13 @@
 schema = "kairos-context/v1"
 id = "KAIROS_UNIVERSAL_ONBOARDING"
 type = "documentation"
-revision = 2
+revision = 3
 state = "active"
 authority = "operating_contract"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_UNIVERSAL_ONBOARDING"
-updated_at = "2026-10-30T01:33:38Z"
-capsule = "Authoritative zero-prior-context onboarding contract for universal KAIROS intake, initial seal, Workshop-only mutation, and source-set transactions."
+updated_at = "2026-11-08T00:25:10Z"
+capsule = "Cold intake, sole mutation authority and complete ordinary metadata clearance through the canonical method."
 claim_boundary = "This document defines framework procedure and authority boundaries. It does not prove live project state, successful builds, runtime behavior, or project-specific correctness."
 entities = ["KAIROS", "KAIROS_UNIVERSAL_ONBOARDING", "Universal Intake", "Workshop"]
 facets = ["bootstrap", "universal-intake", "workshop", "mutation-boundary", "cold-start"]
@@ -42,6 +42,8 @@ question = "When must KAIROS clone a project before analysis?"
 target = "s-clone-before-risk"
 
 [refs]
+loop_index = "[ref:docs/LLM_LOOP_GOVERNANCE_INDEX.md#s-preflight|id:WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX|v:dynamic|rel:requires|tags:loop,preflight|src:framework]"
+method_owner = "[ref:workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md#s-loop|id:KAIROS_HYPOTHESIS_TO_PATCH_LOOP|v:dynamic|rel:requires|tags:method,investigation|src:framework]"
 rules = "[ref:AGENTS.md#s-fail-closed-boundaries|id:KAIROS_FRAMEWORK_RULES|v:6|rel:constrained_by|tags:rules,mutation|src:framework]"
 kickstart = "[ref:docs/PROJECT_KICKSTART.md#s-universal-auto-intake|id:KAIROS_PROJECT_KICKSTART|v:3|rel:implements|tags:kickstart,auto|src:framework]"
 workshop = "[ref:docs/WORKSHOP.md#s-universal-source-set-mutation|id:KAIROS_WORKSHOP|v:7|rel:next|tags:workshop,source-set|src:framework]"
@@ -135,12 +137,15 @@ Initial discovery may read the original project. If a compiler, build system, pa
 
 > Capsule: Existing governed files use the normal transaction lifecycle and reach the live project only after isolated shadow verification.
 
-For an existing governed source file:
+Use the central preflight and canonical workspace/docs method referenced in this header; the recipe does not waive their investigation, Guardian, configured JEV or project test obligations. For an existing governed source file with changed code bytes:
 
 ```text
 python workshop/workshop.py --config <workspace>/.kairos/workshop.config.json checkout --source <path> --purpose "<bounded change>"
-# edit only the returned transaction work tree and complete metadata review
+# edit only the returned code and affected semantic Markdown in the transaction work tree
+python workshop/workshop.py --config <workspace>/.kairos/workshop.config.json metadata-plan TXN_<id>
+# read the selected evidence and complete review/metadata_audit.json
 python workshop/workshop.py --config <workspace>/.kairos/workshop.config.json prepare TXN_<id>
+python workshop/workshop.py --config <workspace>/.kairos/workshop.config.json metadata-check TXN_<id>
 python workshop/workshop.py --config <workspace>/.kairos/workshop.config.json verify TXN_<id>
 python workshop/workshop.py --config <workspace>/.kairos/workshop.config.json apply TXN_<id>
 ```

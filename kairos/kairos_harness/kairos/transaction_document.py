@@ -58,6 +58,15 @@ def render_history_contract(workspace_id: str, *, updated_at: str | None = None)
     return render_document(metadata, "Historical transaction scope: canonical intake and binding method", sections)
 
 
+TRANSACTION_METHOD_LOCATOR = {
+    "corpus": "framework", "workspace": "KAIROS_FRAMEWORK",
+    "artifact_id": "KAIROS_WORKSHOP", "path": "docs/WORKSHOP.md",
+    "section": "s-transaction-evidence", "version": "dynamic",
+    "query": "What is the canonical method for Workshop transaction documentation?",
+    "boundary": "Current method locator; not attestation of historical compliance",
+}
+
+
 SECTION_SPECS = (
     ("s-purpose", "PURPOSE", "Goal and limits"),
     ("s-mapping", "SOURCE MAPPING", "Paths and baseline"),
@@ -178,6 +187,193 @@ def _recycling_chunk_refs(chunks: list[dict[str, Any]], transaction_id: str,
     return result
 
 
+def _verification_evidence(transaction: dict[str, Any]) -> str:
+    """Project recorded evidence without treating selection or a declaration as a run."""
+    shadow = transaction.get("shadow")
+    if isinstance(shadow, dict):
+        # Native shadow has receipts/database/context bindings, not a status field.
+        # Preserve other adapters' recorded fields without interpreting their truth.
+        recorded = {key: value for key, value in shadow.items() if key != "shadow_workspace"}
+        if shadow.get("adapter") == "native" and isinstance(shadow.get("receipts"), list):
+            # Identity/result summaries avoid copying every repeated search-contract
+            # query and result list; exact complete receipts remain in TX state.
+            recorded["receipts"] = [
+                {key: receipt[key] for key in ("schema", "receipt_id", "artifact_id", "path",
+                    "content_sha256", "revision", "verified") if key in receipt}
+                if isinstance(receipt, dict) else receipt for receipt in shadow["receipts"]]
+    else:
+        recorded = shadow
+    notes = [note for note in transaction.get("transaction_notes", [])
+             if isinstance(note, dict) and note.get("kind") == "verification"]
+    return (
+        "- Recorded Workshop state: " + _literal_text(transaction.get("state", "UNKNOWN"))
+        + "\n- Native/adapter shadow evidence: " + _json(recorded if recorded is not None else "not recorded", 10000)
+        + "\n- Prepared candidate SHA-256: " + _literal_text(transaction.get("prepared_work_package_sha256") or "not recorded")
+        + "\n- Verified candidate SHA-256: " + _literal_text(transaction.get("verified_work_package_sha256") or "not recorded")
+        + "\n- Selected dependent tests (selection is not execution): " + _json(transaction.get("dependent_tests", []), 2000)
+        + "\n- Recorded test changes (classification is not execution): " + _json(transaction.get("test_changes", []), 3000)
+        + "\n- Declared verification notes (not independently verified by this renderer): " + _json(notes, 6000)
+        + "\n- Recorded scientific parity evidence: " + _json(transaction.get("scientific_parity", "not recorded"), 4000)
+        + "\nShadow receipts establish their recorded projection checks only. They do not establish unit-test execution. "
+          "Absent execution receipts remain unknown; a selected test, edited test or declared PASS cannot supply them. "
+          "Native receipt summaries retain identity and result; complete receipts remain in TX state. "
+          "Evidence locators and hashes retain their recorded claims; this renderer does not open or validate external files."
+    )
+
+
+REVIEW_CORRECTION_SCHEMA = "werkfaden-tx-review-correction/v1"
+REVIEW_CORRECTION_SOURCE_SCHEMA = "werkfaden-tx-review-correction-source/v1"
+
+
+def review_correction_bytes(packet: dict[str, Any]) -> bytes:
+    return json.dumps(packet, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
+def validate_review_correction(packet: dict[str, Any]) -> str:
+    """Validate a receipt's structure; identity/truth still requires native evidence."""
+    import hashlib
+    from datetime import datetime
+    required = {"schema", "transaction_id", "inventory_sha256", "base_analysis_sha256",
+                "previous_head_sha256", "request_sha256", "created_at", "author_scope", "subject_scope", "rationale", "rows"}
+    if not isinstance(packet, dict) or set(packet) != required or packet["schema"] != REVIEW_CORRECTION_SCHEMA:
+        raise ValueError("invalid review correction receipt fields")
+    if not isinstance(packet["transaction_id"], str) or not re.fullmatch(r"TXN_[0-9a-f]{24}", packet["transaction_id"]):
+        raise ValueError("invalid correction transaction identity")
+    for key in ("inventory_sha256", "base_analysis_sha256", "previous_head_sha256", "request_sha256"):
+        if not isinstance(packet[key], str) or not re.fullmatch(r"[0-9a-f]{64}", packet[key]):
+            raise ValueError("invalid correction digest: " + key)
+    stamp = packet["created_at"]
+    if not isinstance(stamp, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", stamp):
+        raise ValueError("invalid correction timestamp")
+    datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")
+    scope_keys = {"workspace_id", "goal_id", "milestone_id", "task_id", "loop"}
+    for role in ("author_scope", "subject_scope"):
+        scope = packet[role]
+        if (not isinstance(scope, dict) or set(scope) != scope_keys
+                or not isinstance(scope["workspace_id"], str) or not 1 <= len(scope["workspace_id"]) <= 128):
+            raise ValueError("invalid correction scope")
+        bound = all(isinstance(scope[k], str) and 1 <= len(scope[k]) <= 128 for k in ("goal_id", "milestone_id", "task_id"))
+        resolved = bound and type(scope["loop"]) is int and scope["loop"] > 0
+        unresolved = all(scope[k] is None for k in ("goal_id", "milestone_id", "task_id", "loop"))
+        if not resolved and not (role == "subject_scope" and unresolved):
+            raise ValueError("correction author requires a task; subject scope must be bound or explicitly unresolved")
+    if not isinstance(packet["rationale"], str) or (len(packet["rationale"].strip()) < 30 or len(packet["rationale"]) > 2000):
+        raise ValueError("correction requires a bounded rationale")
+    rows = packet["rows"]
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 512:
+        raise ValueError("correction requires one bounded nonempty packet of at most512 rows")
+    row_keys = {"unit_id", "path", "baseline_sha256", "candidate_sha256", "expected_reason_sha256",
+                "reason", "evidence_refs", "evidence_proofs"}
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != row_keys:
+            raise ValueError("correction cannot change disposition or add undeclared row fields")
+        uid, path = row["unit_id"], row["path"]
+        if not isinstance(uid, str) or not re.fullmatch(r"FILE_CHANGE_[0-9A-F]{32}", uid) or uid in seen:
+            raise ValueError("invalid or repeated correction unit")
+        seen.add(uid)
+        if (not isinstance(path, str) or len(path) > 1024 or path.startswith("/") or "\\" in path
+                or any(part in {"", ".", ".."} for part in path.split("/"))):
+            raise ValueError("unsafe correction path")
+        for key in ("baseline_sha256", "candidate_sha256", "expected_reason_sha256"):
+            value = row[key]
+            if value is None and key != "expected_reason_sha256":
+                continue
+            if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
+                raise ValueError("invalid correction source/reason digest")
+        if not isinstance(row["reason"], str) or (len(row["reason"].strip()) < 30 or len(row["reason"]) > 2000):
+            raise ValueError("correction reason must be bounded")
+        refs, proofs = row["evidence_refs"], row["evidence_proofs"]
+        if (not isinstance(refs, list) or not 1 <= len(refs) <= 8
+                or any(not isinstance(ref, str) or not 1 <= len(ref) <= 500 for ref in refs)
+                or len(set(refs)) != len(refs)
+                or not isinstance(proofs, list) or len(proofs) != len(refs)):
+            raise ValueError("invalid correction evidence")
+        for proof in proofs:
+            if (not isinstance(proof, dict) or not isinstance(proof.get("locator"), str)
+                    or proof.get("verification_kind") != "EXISTENCE_AND_HASH_ONLY"
+                    or not isinstance(proof.get("content_sha256"), str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", proof["content_sha256"])):
+                raise ValueError("correction proof is not identity-only hash evidence")
+        if {proof["locator"] for proof in proofs} != set(refs):
+            raise ValueError("correction proofs must bind every evidence locator")
+    return hashlib.sha256(review_correction_bytes(packet)).hexdigest()
+
+
+def review_correction_identity(transaction_id: str, receipt_sha256: str) -> tuple[str, str]:
+    if not re.fullmatch(r"TXN_[0-9a-f]{24}", transaction_id) or not re.fullmatch(r"[0-9a-f]{64}", receipt_sha256):
+        raise ValueError("invalid correction source identity")
+    identity = "REVIEW_CORRECTION_" + transaction_id.upper() + "_" + receipt_sha256.upper()
+    return identity, "reports/" + identity + ".md"
+
+
+def render_review_correction(packet: dict[str, Any]) -> str:
+    """Own the new correction work; preserve the separate historical subject scope."""
+    digest = validate_review_correction(packet)
+    identity, _ = review_correction_identity(packet["transaction_id"], digest)
+    scope = packet["author_scope"]
+    bound = scope["task_id"] is not None
+    metadata = {"schema": "kairos-context/v1", "id": identity, "type": "report", "revision": 1,
+        "state": "partial", "authority": "execution_evidence", "workspace": scope["workspace_id"],
+        "route": "/".join((scope["goal_id"], scope["milestone_id"], scope["task_id"], identity)) if bound else "HISTORICAL_UNRESOLVED/" + identity,
+        "updated_at": packet["created_at"], "capsule": "Immutable reason-correction declarations; original review permissions and historical scope remain unchanged.",
+        "claim_boundary": "Exact source identities and recorded reason declarations only; no semantic truth, code adoption or reconstructed ownership is certified.",
+        "entities": [identity, packet["transaction_id"]], "facets": ["review-correction", "declared-reason", "immutable-source"],
+        "criteria": [], "does_not_answer": ["code correctness", "deployment approval", "unknown historical ownership"],
+        "review_correction_schema": REVIEW_CORRECTION_SOURCE_SCHEMA,
+        "correction_transaction_id": packet["transaction_id"], "correction_receipt_sha256": digest,
+        "scope_status": "BOUND",
+        "answers": [{"intent": "evidence", "question": identity + ": corrected declarations?", "target": "s-graph-metadata"}],
+        "refs": {"parent": pointer(document_path(packet["transaction_id"]), section="s-graph-metadata",
+                    artifact_id=document_id(packet["transaction_id"]), version="dynamic", relation="documents", tags=("correction", "parent"))},
+        **({"goal": scope["goal_id"], "milestone": scope["milestone_id"], "task": scope["task_id"], "loop": scope["loop"]} if bound else {})}
+    payload = {"schema": REVIEW_CORRECTION_SOURCE_SCHEMA, "receipt_sha256": digest, "packet": packet}
+    return render_document(metadata, "Immutable recycling reason correction", [
+        {"id": "s-outcome", "title": "CORRECTION BOUNDARY", "capsule": "Corrected reason declarations do not change file identity, disposition or ownership.",
+         "content": "Transaction: " + packet["transaction_id"] + "\nBase review: " + packet["base_analysis_sha256"]
+                    + "\nPrevious correction head: " + packet["previous_head_sha256"] + "\nReceipt: " + digest
+                    + "\nHistorical subject scope (not reassigned): " + _json(packet["subject_scope"], None)
+                    + "\nRationale: " + _literal_text(packet["rationale"])},
+        {"id": "s-graph-metadata", "title": "EXACT CORRECTION SOURCE", "capsule": "This exact immutable payload owns the projected correction declarations.",
+         "content": _json(payload, None)},
+    ])
+
+
+def apply_reason_corrections(rows: list[dict[str, Any]], corrections: list[dict[str, Any]], *,
+                             transaction_id: str, inventory_sha256: str, base_analysis_sha256: str) -> tuple[list[dict[str, Any]], str]:
+    """Apply a checked chain to a copy; dispositions/identities are never amended."""
+    import hashlib
+    result = json.loads(json.dumps(rows))
+    by_id = {row["unit_id"]: row for row in result}
+    if len(by_id) != len(result):
+        raise ValueError("base review has duplicate unit identities")
+    head = base_analysis_sha256
+    for record in corrections:
+        if not isinstance(record, dict) or set(record) != {"packet", "receipt_sha256", "document_sha256"}:
+            raise ValueError("invalid correction record")
+        packet = record["packet"]
+        digest = validate_review_correction(packet)
+        if (record["receipt_sha256"] != digest or packet["transaction_id"] != transaction_id
+                or packet["inventory_sha256"] != inventory_sha256
+                or packet["base_analysis_sha256"] != base_analysis_sha256 or packet["previous_head_sha256"] != head):
+            raise ValueError("correction chain identity or predecessor differs")
+        source = render_review_correction(packet).encode("utf-8")
+        if record["document_sha256"] != hashlib.sha256(source).hexdigest():
+            raise ValueError("correction source recipe differs")
+        for change in packet["rows"]:
+            current = by_id.get(change["unit_id"])
+            if current is None or any(current.get(key) != change[key] for key in ("path", "baseline_sha256", "candidate_sha256")):
+                raise ValueError("correction refers to another source unit")
+            if hashlib.sha256(current["reason"].encode("utf-8")).hexdigest() != change["expected_reason_sha256"]:
+                raise ValueError("correction previous reason differs")
+            current["reason"] = change["reason"]
+            current["evidence_refs"] = list(change["evidence_refs"])
+            current["evidence_proofs"] = json.loads(json.dumps(change["evidence_proofs"]))
+        head = digest
+    return result, head
+
+
 def render_transaction_document(
     *,
     transaction: dict[str, Any],
@@ -243,6 +439,28 @@ def render_transaction_document(
             "inventory_sha256": recycle.get("inventory_sha256"),
             "decisions": decisions,
         }, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n" + q * 3
+    correction_records = transaction.get("recycling_corrections") or []
+    correction_head = ""
+    if correction_records:
+        if not reviewed or not isinstance(correction_records, list):
+            raise ValueError("reason corrections require a completed original review")
+        effective, correction_head = apply_reason_corrections(decisions, correction_records,
+            transaction_id=transaction_id, inventory_sha256=recycle["inventory_sha256"],
+            base_analysis_sha256=recycle["analysis_sha256"])
+        base_index = json.loads(graph_data[len("```json\n"):-len("\n```")])
+        refs = []
+        for record in correction_records:
+            packet = record["packet"]
+            if packet["author_scope"]["workspace_id"] != workspace_id or packet["subject_scope"]["workspace_id"] != workspace_id:
+                raise ValueError("correction source belongs to another workspace")
+            identity, relative = review_correction_identity(transaction_id, record["receipt_sha256"])
+            refs.append({"artifact_id": identity, "source_path": relative,
+                         "receipt_sha256": record["receipt_sha256"], "document_sha256": record["document_sha256"]})
+        graph_data = "```json\n" + json.dumps({"schema": "werkfaden-tx-recycling-index/v3",
+            "transaction_id": transaction_id, "base_index": base_index,
+            "correction_sources": refs, "effective_head_sha256": correction_head},
+            sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n```"
+        decisions = effective
     summary = "\n".join(
         "- " + str(row.get("path")) + " [" + str(row.get("disposition")) + "] "
         + str(row.get("reason"))
@@ -263,7 +481,9 @@ def render_transaction_document(
         "s-purpose": "- Declared purpose: " + _literal_text(purpose) + "\n- Actual state: " + status
                      + "\n- Recycling intent: " + _literal_text(recycle.get("planned_approach") or "unreviewed"),
         "s-mapping": "- Selected source paths: " + _json(transaction.get("sources", []), 1000)
-                     + "\n- Baseline package SHA-256: " + str(transaction.get("baseline_package_sha256") or "none"),
+                     + "\n- Baseline package SHA-256: " + str(transaction.get("baseline_package_sha256") or "none")
+                     + "\n- Recorded source/header/metadata deltas: " + _json(transaction.get("changes", "not recorded"), 8000)
+                     + "\n- Recorded context-document deltas: " + _json(transaction.get("document_changes", "not recorded"), 6000),
         "s-drift": ("Historical lookup: HISTORICAL_UNRESOLVED/" + transaction_id
                     + "\nHistorical scope transition (full prior bytes remain in the immutable receipt):\n" + _json(history, 3000)) if history else "none",
         "s-ownership": "The Workshop owns recorded transaction state; KAIROS projects its Markdown evidence. A JEV verdict is not a production deployment receipt. " + ("Historical scope is explicitly receipt-bound; prior scope claims remain in the immutable transition receipts."
@@ -276,7 +496,8 @@ def render_transaction_document(
                     + "\n- Selected documents: " + _json(transaction.get("documents", []), 1000)
                     + "\n- Framework namespace: " + ("KAIROS_FRAMEWORK (separate projection)" if transaction.get("framework_projection") else "none")
                     + "\n- Framework document/index changes: " + _json((transaction.get("framework_projection") or {}).get("changes", []), 6000),
-        "s-preconditions": "Only explicitly recorded preconditions and evidence may be cited. Missing proof is not a pass.",
+        "s-preconditions": "Current methodology locator (separate framework corpus, not a project-local reference): "
+                           + _json(TRANSACTION_METHOD_LOCATOR, 1500),
         "s-structures": "none; consult the actual implementation blueprints",
         "s-constants": "none",
         "s-primitives": "none",
@@ -300,8 +521,7 @@ def render_transaction_document(
                          + "\n- Recycling review SHA-256: " + str(recycle.get("analysis_sha256") or "none")
                          + "\n- Original scope receipt SHA-256: " + str((transaction.get("original_scope") or {}).get("source_receipt_sha256") or "none"),
         "s-boundary": "This records a Workshop attempt and reviewed disposition coverage, not semantic correctness, provider authenticity, or production deployment.",
-        "s-tests": "- Shadow verification: " + str((transaction.get("shadow") or {}).get("status") or "unknown")
-                   + "\n- Scientific parity: " + str((transaction.get("scientific_parity") or {}).get("status") or "not recorded"),
+        "s-tests": _verification_evidence(transaction),
         "s-acceptance": (
             "A mechanically checked recycling review exists. Cleanup still requires the exact current inventory and the verified vault archive."
             if reviewed else
@@ -309,6 +529,11 @@ def render_transaction_document(
         ) + (" Workshop postcheck was recorded; deployment beyond the Workshop corpus remains unproven."
              if document_state == "completed" else " No successful Workshop postcheck is established."),
     }
+    if correction_records:
+        content["s-output"] += ("\n- Reason correction sources: " + str(len(correction_records))
+                                + "\n- Current reason correction head: " + correction_head
+                                + "\n- Original review permissions and source identities remain unchanged.")
+        content["s-failures"] = content["s-failures"].replace("- Outcome rationale:", "- Original review outcome rationale:", 1)
     if paged:
         owner = recycle if reviewed else progress
         covered = sum(len(chunk["decisions"]) for chunk in owner["chunks"])

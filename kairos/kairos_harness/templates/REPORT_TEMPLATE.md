@@ -4,7 +4,7 @@ template_warning = "Placeholders are not live facts, authority, evidence, or sea
 schema = "kairos-context/v1"
 id = "REPORT_TASK_XXXX_L0001_V01"
 type = "report"
-revision = 1
+revision = 2
 state = "partial"
 authority = "execution_evidence"
 workspace = "WORKSPACE_ID"
@@ -13,7 +13,7 @@ loop = 1
 task = "TASK_XXXX"
 goal = "GOAL_XXXX"
 milestone = "MILESTONE_XX"
-updated_at = "2026-08-02T00:00:00Z"
+updated_at = "2026-11-08T06:20:20Z"
 capsule = "State the observed outcome without exceeding executed evidence."
 claim_boundary = "Only checks listed in the evidence section count as validated."
 entities = ["REPORT_TASK_XXXX_L0001_V01", "TASK_XXXX"]
@@ -70,7 +70,16 @@ Write the work.
 
 > Capsule: Bind exact commands, hashes, receipts, and observed outputs.
 
-Write the evidence.
+Write the evidence. Success of this bounded operation does not automatically accept its linked criteria. For a full criterion acceptance, use the native new-report --accept-criterion selector or add the optional header table below with the exact current_contract_sha256 from native coverage, state success, a declared criterion and this real evidence section. Preserve limitations and do not promote placeholders.
+
+```toml
+[[criterion_acceptance]]
+criterion_id = "CRIT_REPLACE_WITH_DECLARED_ID"
+contract_sha256 = "REPLACE_WITH_NATIVE_CURRENT_CONTRACT_SHA256"
+evidence_section = "s-evidence"
+```
+
+A missing or stale binding keeps the report searchable as evidence but grants no criterion acceptance.
 
 <a id="s-limitations"></a>
 ## LIMITATIONS AND OPEN WORK

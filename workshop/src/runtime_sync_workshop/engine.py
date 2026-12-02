@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 import json
 import os
 import re
@@ -34,7 +35,42 @@ class WorkshopEngine(_CoreWorkshopEngine):
     def __init__(self, config_path: Path) -> None:
         super().__init__(config_path)
         self._guardian_context: dict[str, Any] | None = None
+        self._operation_scope_expectation: dict[str, Any] | None = None
+        self._scope_abort = ContextVar("workshop_scope_abort", default=False)
+        if self.config.raw.get("transaction_documents_required", False) is True:
+            try:
+                self._operation_scope_expectation = self.operation_scope()
+            except WorkshopError:
+                # Status/recycling/recovery must remain inspectable without an
+                # active task. New checkouts fail closed below instead.
+                pass
         self._assert_canonical_control_plane()
+
+    def operation_scope(self) -> dict[str, Any]:
+        from .tx_lifecycle import operation_scope
+        return operation_scope(self.config.kairos_workspace)
+
+    def bind_operation_scope(self, expected: dict[str, Any]) -> None:
+        """Pin a reviewed caller contract before a native transaction starts."""
+        from .tx_lifecycle import assert_operation_scope
+        self._operation_scope_expectation = assert_operation_scope(self.config.kairos_workspace, expected)
+
+    def _check_operation_binding(self, transaction_id: str) -> dict[str, Any] | None:
+        from .tx_lifecycle import assert_operation_scope, validate_operation_scope
+        lease = read_json(self.lease_path)
+        if lease.get("transaction_id") != transaction_id:
+            raise WorkshopError("LEASE_OWNER_MISMATCH", "operation binding belongs to another transaction")
+        bound = lease.get("operation_scope")
+        state_path = self._transaction_path(transaction_id) / "state.json"
+        prior = read_json(state_path) if state_path.is_file() else {}
+        saved = prior.get("operation_scope")
+        if saved is not None and saved != bound:
+            raise WorkshopError("TX_OPERATION_SCOPE_CHANGED", "lease and persisted transaction scope disagree")
+        if bound is not None:
+            bound = validate_operation_scope(bound)
+            if not self._scope_abort.get():
+                assert_operation_scope(self.config.kairos_workspace, bound)
+        return bound
 
     def _assert_canonical_control_plane(self) -> None:
         canonical = (self.config.kairos_workspace / ".kairos" / "workshop.config.json").resolve()
@@ -212,13 +248,28 @@ class WorkshopEngine(_CoreWorkshopEngine):
             assert_no_review_intent(self)
             from .tx_lifecycle import assert_no_event_intents
             assert_no_event_intents(self)
-            if self.config.raw.get("tx_retention_required", False) is True:
-                enforce_pool_limit(self)
+            # Pool retention and byte capacity are independent admission policies.
+            # Their shared owner skips only policies that are not configured.
+            enforce_pool_limit(self)
             required = self._guardian_enabled()
             context = self._guardian_context
             if required and context is None:
                 raise WorkshopError("GUARDIAN_REQUIRED", "transaction checkout is blocked until an active Guardian patch session authorizes this mutation")
+            from .tx_lifecycle import assert_operation_scope
+            expected = self._operation_scope_expectation
+            if expected is None and self.config.raw.get("transaction_documents_required", False) is True:
+                raise WorkshopError("TX_OPERATION_SCOPE_REQUIRED", "review a complete current task scope before checkout")
+            if expected is not None:
+                assert_operation_scope(self.config.kairos_workspace, expected)
             lease = super()._acquire_lease(transaction_id)
+            if expected is not None:
+                try:
+                    assert_operation_scope(self.config.kairos_workspace, expected)
+                    lease["operation_scope"] = dict(expected)
+                    atomic_write_json(self.lease_path, lease)
+                except Exception:
+                    super()._release_lease(transaction_id)
+                    raise
             if context is not None:
                 try:
                     self.guardian().bind_transaction(str(context["guardian_id"]), reservation_id=str(context["reservation_id"]), transaction_id=transaction_id)
@@ -231,6 +282,7 @@ class WorkshopEngine(_CoreWorkshopEngine):
 
     def _require_lease(self, transaction_id: str) -> None:
         super()._require_lease(transaction_id)
+        self._check_operation_binding(transaction_id)
         if self._guardian_enabled():
             guardian = self.guardian()
             guardian.assert_transaction_active(transaction_id)
@@ -252,6 +304,14 @@ class WorkshopEngine(_CoreWorkshopEngine):
             _checked_transaction_path(self, txid)
             if root.resolve() != self._transaction_path(txid).resolve():
                 raise WorkshopError("TX_EVENT_ROOT_MISMATCH", "state writer root differs from its native transaction")
+            # Maintenance annotations on closed transactions have no lease;
+            # never reassign their historical owner to the current task.
+            if self.lease_path.is_file() and read_json(self.lease_path).get("transaction_id") == txid:
+                bound = self._check_operation_binding(txid)
+                if bound is not None:
+                    if state.get("operation_scope", bound) != bound:
+                        raise WorkshopError("TX_OPERATION_SCOPE_CHANGED", "candidate scope differs from its lease")
+                    state["operation_scope"] = dict(bound)
             if self._guardian_enabled():
                 try:
                     prior = read_json(root / "state.json") if (root / "state.json").is_file() else {}
@@ -412,7 +472,13 @@ class WorkshopEngine(_CoreWorkshopEngine):
     def abort(self, transaction_id: str) -> dict[str, Any]:
         if self._load_transaction(transaction_id)[1].get("schema") == RuntimePolicyTransaction.SCHEMA:
             return self.policy_abort(transaction_id)
-        result = super().abort(transaction_id)
+        # Abort is a refusal/recovery operation, not permission to mutate
+        # source under a successor task. Core baseline checks remain intact.
+        scope_token = self._scope_abort.set(True)
+        try:
+            result = super().abort(transaction_id)
+        finally:
+            self._scope_abort.reset(scope_token)
         if requires_projection(self, self._load_transaction(transaction_id)[1]):
             assert_projected(self, transaction_id)
         return result
@@ -452,13 +518,81 @@ class WorkshopEngine(_CoreWorkshopEngine):
             assert_projected(self, transaction_id)
         return result
 
+    def _archived_note_inventory(self, transaction_id: str) -> dict[str, Any]:
+        """Read exact retained identity evidence; never rehydrate a compacted TX."""
+        from .tx_retention import _compaction_committed
+        from .tx_recycling import REVIEW_SCHEMA
+        try:
+            root, state = self._load_transaction(transaction_id)
+            if not _compaction_committed(root):
+                raise ValueError("compaction has no committed projection receipt")
+            if "information_history" in (state.get("compaction") or {}):
+                from .tx_retention import information_note_inventory
+                return information_note_inventory(self, transaction_id)
+
+            # A file-change identity is already bound by the published TX report
+            # and its native projection checkpoint. Full archive validation belongs
+            # to restore and compaction paths.
+            assert_projected(self, transaction_id)
+            review = state.get("recycling") or {}
+            inventory_sha = str(review.get("inventory_sha256") or "")
+            rows = review.get("decisions")
+            if (review.get("schema") != REVIEW_SCHEMA or review.get("status") != "REVIEWED"
+                    or review.get("transaction_id") != transaction_id
+                    or not re.fullmatch(r"[0-9a-f]{64}", inventory_sha)
+                    or not isinstance(rows, list)):
+                raise ValueError("published recycling review does not bind a native inventory")
+            return {"inventory_sha256": inventory_sha, "units": rows}
+        except WorkshopError as exc:
+            raise WorkshopError("TX_NOTE_ARCHIVE_REFERENCE_INVALID", "compacted note reference cannot be verified",
+                                details={"transaction_id": transaction_id, "reason": exc.code}) from exc
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise WorkshopError("TX_NOTE_ARCHIVE_REFERENCE_INVALID", "compacted note reference cannot be verified",
+                                details={"transaction_id": transaction_id, "reason": str(exc)}) from exc
+
+    def _note_reference(self, transaction_id: str, *, atomic_id: str, source_tx: str) -> dict[str, Any] | None:
+        """Bind a new note's identifiers, without attesting its prose or reuse."""
+        if not isinstance(atomic_id, str) or not isinstance(source_tx, str):
+            raise WorkshopError("TX_NOTE_REFERENCE_INVALID", "note identifiers must be strings")
+        atomic_id, source_tx = atomic_id.strip(), source_tx.strip()
+        if source_tx:
+            if not re.fullmatch(r"TXN_[0-9a-f]{24}", source_tx):
+                raise WorkshopError("TX_NOTE_SOURCE_REFERENCE_INVALID", "source transaction must be an exact native TX id")
+            try:
+                self._load_transaction(source_tx)
+            except WorkshopError as exc:
+                raise WorkshopError("TX_NOTE_SOURCE_REFERENCE_INVALID", "source transaction is not available",
+                                    details={"source_transaction": source_tx, "reason": exc.code}) from exc
+        if not atomic_id:
+            return None
+        if not re.fullmatch(r"FILE_CHANGE_[0-9A-F]{32}", atomic_id):
+            raise WorkshopError("TX_NOTE_ATOMIC_REFERENCE_INVALID", "atomic id must be an exact native File-Change id")
+        from .tx_recycling import inventory
+        reference_tx = source_tx or transaction_id
+        try:
+            manifest = inventory(self, reference_tx, persist=False)
+        except WorkshopError as exc:
+            if exc.code != "TX_RECYCLING_WORK_MISSING":
+                raise
+            manifest = self._archived_note_inventory(reference_tx)
+        matches = [unit for unit in manifest["units"] if unit["unit_id"] == atomic_id]
+        if len(matches) != 1:
+            raise WorkshopError("TX_NOTE_ATOMIC_REFERENCE_INVALID", "atomic id is absent from the named transaction inventory",
+                                details={"transaction_id": reference_tx, "atomic_id": atomic_id,
+                                         "inventory_sha256": manifest["inventory_sha256"]})
+        unit = matches[0]
+        return {"binding": "NATIVE_INVENTORY_IDENTITY_ONLY", "transaction_id": reference_tx,
+                "inventory_sha256": manifest["inventory_sha256"], "path": unit["path"],
+                "baseline_sha256": unit.get("baseline_sha256"), "candidate_sha256": unit.get("candidate_sha256")}
+
     def annotate_transaction(self, transaction_id: str, *, kind: str, summary: str,
-                             evidence: str, atomic_id: str = "", source_tx: str = "") -> dict[str, Any]:
+                             evidence: str, atomic_id: str = "", source_tx: str = "",
+                             correction: dict[str, Any] | None = None) -> dict[str, Any]:
         from .tx_retention import _retention_lock
         with _retention_lock(self, allow_reentry=False):
             # These are declared observations, NOT verified code or release receipts.
             allowed = {"observation", "hypothesis", "failure", "reused_candidate",
-                       "discarded_candidate", "next_action", "verification"}
+                       "discarded_candidate", "next_action", "verification", "review_correction"}
             if kind not in allowed:
                 raise WorkshopError("TX_NOTE_KIND_INVALID", "unsupported transaction annotation type")
             if len(summary.strip()) < 12 or len(summary) > 2000:
@@ -473,12 +607,43 @@ class WorkshopEngine(_CoreWorkshopEngine):
                     raise WorkshopError("TX_NOTE_LEASE_ACTIVE", "terminal TX annotation cannot be written while a Workshop lease is held")
             else:
                 self._require_lease(transaction_id)
-            entries = state.setdefault("transaction_notes", [])
-            if len(entries) >= 128:
-                raise WorkshopError("TX_NOTE_LIMIT", "transaction has reached the bounded note limit")
-            entries.append({"kind": kind, "summary": summary.strip(), "evidence_locator": evidence.strip(),
-                            "atomic_id": atomic_id.strip(), "source_transaction": source_tx.strip(),
-                            "verification": "DECLARED_NOT_INDEPENDENTLY_VERIFIED"})
+            if kind == "review_correction":
+                from .tx_recycling import prepare_correction, validate_correction_request
+                from .tx_lifecycle import event_intents
+                if not terminal or atomic_id or source_tx:
+                    raise WorkshopError("TX_CORRECTION_REQUEST_INVALID", "batch corrections require a terminal TX and no note identity flags")
+                request_sha = validate_correction_request(correction, transaction_id)
+                intents = event_intents(self, transaction_id)
+                if intents:
+                    def matching_correction_intent(intent):
+                        target = intent["target_state"]
+                        records = target.get("recycling_corrections") or []
+                        prior = intent["prior_state"].get("recycling_corrections") or []
+                        return (target["tx_event"]["event"] == "TX_NOTE" and len(records) == len(prior) + 1
+                                and records[:-1] == prior and records[-1]["packet"]["request_sha256"] == request_sha)
+                    if not all(matching_correction_intent(intent) for _, intent, _ in intents):
+                        raise WorkshopError("TX_CORRECTION_PENDING_CONFLICT", "another material intent requires its own recovery")
+                    self._reconcile_transaction_document_locked(transaction_id)
+                    root, state = self._load_transaction(transaction_id)
+                record, replay = prepare_correction(self, state, correction)
+                if replay:
+                    self._reconcile_transaction_document_locked(transaction_id)
+                    return {"transaction_id": transaction_id, "kind": kind, "replayed": True,
+                            "receipt_sha256": record["receipt_sha256"], "documented": True}
+                state.setdefault("recycling_corrections", []).append(record)
+                entries = state.get("transaction_notes", [])
+            else:
+                if correction is not None:
+                    raise WorkshopError("TX_CORRECTION_REQUEST_INVALID", "correction input requires review_correction kind")
+                entries = state.get("transaction_notes", [])
+                if len(entries) >= 128:
+                    raise WorkshopError("TX_NOTE_LIMIT", "transaction has reached the bounded note limit")
+                reference = self._note_reference(transaction_id, atomic_id=atomic_id, source_tx=source_tx)
+                entries = state.setdefault("transaction_notes", [])
+                entries.append({"kind": kind, "summary": summary.strip(), "evidence_locator": evidence.strip(),
+                                "atomic_id": atomic_id.strip(), "source_transaction": source_tx.strip(),
+                                **({"atomic_reference": reference} if reference is not None else {}),
+                                "verification": "DECLARED_NOT_INDEPENDENTLY_VERIFIED"})
             if terminal:
                 # Guardian has already released this transaction. Update the retained
                 # history, not the former active Guardian patch-session authority.
@@ -490,7 +655,10 @@ class WorkshopEngine(_CoreWorkshopEngine):
             if requires_projection(self, state):
                 assert_projected(self, transaction_id)
             return {"transaction_id": transaction_id, "kind": kind,
-                    "notes": len(entries), "documented": requires_projection(self, state)}
+                    "notes": len(entries), "documented": requires_projection(self, state),
+                    **({"corrections": len(state["recycling_corrections"]),
+                        "receipt_sha256": record["receipt_sha256"], "replayed": False}
+                       if kind == "review_correction" else {})}
 
     def transaction_storage_audit(self) -> dict[str, Any]:
         return storage_inventory(self)
@@ -535,6 +703,14 @@ class WorkshopEngine(_CoreWorkshopEngine):
     def retire_orphan_transaction(self, transaction_id: str, *, reason: str) -> dict[str, Any]:
         from .tx_recycling import retire_orphan
         return retire_orphan(self, transaction_id, reason=reason)
+
+    def read_transaction_history(self, transaction_id: str, **selection: Any) -> dict[str, Any]:
+        from .tx_retention import transaction_information_read
+        return transaction_information_read(self, transaction_id, **selection)
+
+    def preview_history_change(self, transaction_id: str, path: str) -> dict[str, Any]:
+        from .tx_retention import history_change_preview
+        return history_change_preview(self, transaction_id, path)
 
     def compact_transaction(self, transaction_id: str) -> dict[str, Any]:
         return compact(self, transaction_id)

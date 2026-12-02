@@ -124,10 +124,11 @@ class FrontmatterSectionTests(unittest.TestCase):
     def test_shared_renderer_flattens_capsules_without_creating_structure(self) -> None:
         from kairos.templates import render_document
         metadata = split_frontmatter(self._document()).metadata
-        for capsule in (
-            "Summary.\n\x60\x60\x60json\n{\n",
-            'Summary.\r\n<a id="s-injected"></a>\r\n## Injected heading',
-            "Summary.\u2028line\tvalue\rnext",
+        for capsule, expected in (
+            ("Summary.\n\x60\x60\x60json\n{\n", "Summary."),
+            ('Summary.\r\n<a id="s-injected"></a>\r\n## Injected heading',
+             'Summary. <a id="s-injected"></a> ## Injected heading'),
+            ("Summary.\u2028line\tvalue\rnext", "Summary. line value next"),
         ):
             with self.subTest(capsule=capsule):
                 sections = [
@@ -147,7 +148,49 @@ class FrontmatterSectionTests(unittest.TestCase):
                                  ["s-objective", "s-dependencies", "s-acceptance"])
                 self.assertEqual(text.count("Original evidence stays intact."), 3)
                 for item in indexed:
-                    self.assertEqual(item.capsule, " ".join(capsule.split()))
+                    self.assertEqual(item.capsule, expected)
+
+    def test_generated_summaries_exclude_literal_code_and_preserve_exact_bodies(self) -> None:
+        from kairos.templates import render_document
+
+        tick = chr(96)
+        foreign = r"Z:\foreign\literal-only.py"
+        cases = [
+            ("Vorher.\n\n" + tick * 3 + "text\n" + foreign + "\n"
+             + tick * 3 + "\n\nNachher.", "Vorher. Nachher."),
+            ("Vorher.\n\n" + tick * 4 + "text\n" + tick * 3 + "json\n"
+             + foreign + "\n" + tick * 3 + "\n" + tick * 4
+             + "\n\nNachher.", "Vorher. Nachher."),
+            ("Vorher.\n~~~text\n" + foreign + "\n~~~\nNachher.", "Vorher. Nachher."),
+            ("Vorher. " + tick + foreign + tick + " Nachher.", "Vorher. Nachher."),
+            ("Befund: gültig—µ.\n~~~text\n" + foreign
+             + "\n~~~\nWeiter: 🧭.", "Befund: gültig—µ. Weiter: 🧭."),
+            (tick * 3 + "text\n" + foreign + "\n" + tick * 3,
+             "See the full document content."),
+        ]
+        for payload, expected in cases:
+            with self.subTest(payload=payload):
+                metadata = split_frontmatter(self._document()).metadata
+                metadata["capsule"] = payload
+                sections = [
+                    {"id": section_id, "title": title, "capsule": payload, "content": payload}
+                    for section_id, title in (
+                        ("s-objective", "Objective"),
+                        ("s-dependencies", "Dependencies"),
+                        ("s-acceptance", "Acceptance"),
+                    )
+                ]
+                text = render_document(metadata, "Literal evidence boundary", sections)
+                parsed = split_frontmatter(text)
+                indexed = parse_sections(parsed.body, header_bytes=parsed.header_bytes)
+                validate_answer_targets(parsed.metadata, indexed)
+                self.assertEqual(metadata["capsule"], payload, "Do not mutate caller metadata.")
+                self.assertEqual(parsed.metadata["capsule"], expected)
+                self.assertEqual([item.capsule for item in indexed], [expected] * 3)
+                self.assertEqual(text.count(payload), 3, "Keep every literal body byte.")
+                index = parsed.body.split('<a id="', 1)[0]
+                self.assertNotIn(foreign, index)
+                self.assertNotIn(foreign, parsed.metadata["capsule"])
 
     def test_fenced_research_evidence_keeps_trailing_answer_sections(self) -> None:
         import json
@@ -213,6 +256,83 @@ class CapsulePromotionTests(WorkspaceTestCase):
         self.assertEqual(code, 0, payload)
         self.assertTrue(any(item["artifact_id"] == "RESEARCH_CAPSULE_PROMOTION_9001"
                             for item in payload["results"]), payload)
+
+
+    def test_native_report_and_bug_keep_literal_evidence_searchable_without_health_leaks(self) -> None:
+        import json
+        from kairos.cli import build_parser, execute
+
+        packet = "Literal inventory follows.\n\n~~~json\n" + json.dumps(
+            {"example_path": r"Z:\foreign\literal-only.py",
+             "rows": [{"id": index, "value": "retained proof"} for index in range(40)]},
+            indent=2,
+        ) + "\n~~~\n\nOnly this supplied inventory is established."
+        self.assertGreater(len(packet), 470)
+        common = [
+            "--workspace", str(self.workspace), "--task", "TASK_0001",
+            "--goal", "GOAL_KAIROS_001", "--milestone", "MILESTONE_KAIROS_01",
+            "--mode", "verify",
+        ]
+        commands = [
+            (["new-report", "--id", "REPORT_LITERAL_CAPSULE_9001",
+              "--title", "Native literal report boundary",
+              "--outcome", "Literal inventory recorded; no external source is claimed.",
+              "--work", "Preserve exact declared evidence.", "--evidence", packet,
+              "--limitations", "No production acceptance.",
+              "--next-action", "Inspect the next bounded question.", "--state", "success"],
+             "reports/report_LITERAL_CAPSULE_9001.md", "REPORT_LITERAL_CAPSULE_9001",
+             "Which validation checks does REPORT_LITERAL_CAPSULE_9001 record?"),
+            (["new-bug", "--id", "BUG_LITERAL_CAPSULE_9001",
+              "--title", "Native literal bug boundary", "--observation", packet,
+              "--impact", "Literal examples must remain distinct from active sources.",
+              "--root-cause", "The supplied fixture exercises summary extraction.",
+              "--resolution", "Preserve evidence and summarize prose.",
+              "--regression", "Native promotion, retrieval and health checks."],
+             "bugs/BUG_LITERAL_CAPSULE_9001.md", "BUG_LITERAL_CAPSULE_9001",
+             "What is the root cause recorded by BUG_LITERAL_CAPSULE_9001?"),
+        ]
+        for args, path, artifact_id, question in commands:
+            with self.subTest(artifact=artifact_id):
+                result, code = execute(build_parser().parse_args(args + common))
+                self.assertEqual(code, 0, result)
+                self.assertTrue(result["heartbeat"]["verified"], result)
+                raw = (self.workspace / path).read_text(encoding="utf-8")
+                self.assertIn(packet, raw)
+                parsed = split_frontmatter(raw)
+                indexed = parse_sections(parsed.body, header_bytes=parsed.header_bytes)
+                self.assertNotIn("Z:", parsed.metadata["capsule"])
+                self.assertTrue(all("Z:" not in item.capsule for item in indexed))
+                result, code = execute(build_parser().parse_args([
+                    "search", question, "--workspace", str(self.workspace), "--limit", "5",
+                ]))
+                self.assertEqual(code, 0, result)
+                self.assertTrue(any(item["artifact_id"] == artifact_id
+                                    for item in result["results"]), result)
+        result, code = execute(build_parser().parse_args([
+            "health", "--workspace", str(self.workspace), "--full",
+        ]))
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["verdict"], "PASS", result)
+
+    def test_native_summary_masking_does_not_hide_active_external_file_references(self) -> None:
+        from kairos.cli import build_parser, execute
+
+        result, code = execute(build_parser().parse_args([
+            "new-report", "--workspace", str(self.workspace),
+            "--id", "REPORT_ACTIVE_PATH_9001", "--task", "TASK_0001",
+            "--goal", "GOAL_KAIROS_001", "--milestone", "MILESTONE_KAIROS_01",
+            "--title", "Active path remains invalid", "--outcome", "Negative control only.",
+            "--evidence", r"An active source is Z:\foreign\active-source.py",
+            "--mode", "verify",
+        ]))
+        self.assertEqual(code, 0, result)
+        result, code = execute(build_parser().parse_args([
+            "health", "--workspace", str(self.workspace), "--full",
+        ]))
+        self.assertNotEqual(code, 0, result)
+        self.assertEqual(result["verdict"], "FAIL", result)
+        self.assertTrue(any("outside-workspace file reference" in failure
+                            for failure in result["failures"]), result)
 
 
 if __name__ == "__main__":

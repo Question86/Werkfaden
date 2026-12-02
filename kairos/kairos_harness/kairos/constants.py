@@ -27,7 +27,7 @@ MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
 # An ingested document may carry a line-numbered copy of its own source as one section.
 # That is what a source ledger is for, and it scales with the translation unit rather than
 # with prose, so the bound is set by the largest unit in the corpus rather than by taste.
-MAX_SECTION_BYTES = 1024 * 1024
+MAX_SECTION_BYTES = 2 * 1024 * 1024
 MAX_SECTIONS = 128
 MAX_REFERENCES = 256
 MAX_QUERY_CHARS = 4096

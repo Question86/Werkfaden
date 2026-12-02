@@ -2,13 +2,13 @@
 schema = "kairos-context/v1"
 id = "KAIROS_JEV_APPLY_POLICY"
 type = "documentation"
-revision = 1
+revision = 2
 state = "active"
 authority = "operating_contract"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_JEV_APPLY_POLICY"
-updated_at = "2026-10-30T01:33:38Z"
-capsule = "Conditional evidence-bound JEV Apply admission, workflow binding and explicit experimental limits."
+updated_at = "2026-11-08T00:39:51Z"
+capsule = "Conditional ordinary JEV admission with explicit unsupported routes and a route to the current retention owner; legacy storage limits are not current policy."
 claim_boundary = "Defines an explicitly configured policy and its refusal conditions; it is not blanket deployment authority, external review correctness or default project approval."
 entities = ["KAIROS", "KAIROS_JEV_APPLY_POLICY"]
 facets = ["framework-documentation", "current-authority"]
@@ -24,6 +24,7 @@ question = "How does the optional JEV Apply policy bind an exact Workshop candid
 target = "s-correct-usage"
 
 [refs]
+loop_index = "[ref:docs/LLM_LOOP_GOVERNANCE_INDEX.md#s-preflight|id:WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX|v:dynamic|rel:requires|tags:preflight|src:framework]"
 current_rules = "[ref:AGENTS.md#s-overview|id:KAIROS_FRAMEWORK_RULES|v:dynamic|rel:requires|tags:current,authority|src:framework]"
 
 [[search_contract]]
@@ -88,36 +89,11 @@ projects remain unchanged until this policy is deliberately enabled.
 
 > Capsule: Explains separately configured transaction-document and retention obligations; presence alone does not prove activation.
 
-A separate opt-in lifecycle implementation exists on this feature branch:
+The current transaction-document/recycling owner is [ref:workshop/OPERATIONS.md#s-scratch-retention|id:KAIROS_WORKSHOP_OPERATIONS|v:dynamic|rel:requires|tags:retention,documents|src:framework], with commands and protections in [ref:workshop/RECYCLING.md#s-authority-and-trigger|id:KAIROS_TX_RECYCLING|v:dynamic|rel:requires|tags:retention,recycling|src:framework]. Resolve configured policy and live pool through native status; this review policy does not define a second capacity limit or storage algorithm.
 
-- `transaction_documents_required=true`: checkout and terminal states
-  publish one `type=transaction` Markdown source in the existing managed
-  `reports/` root. The document follows the 18 fixed implementation-method
-  anchors; sections without proven knowledge say `none`. The normal KAIROS
-  heartbeat validates and projects it into existing SQLite artifacts,
-  revisions, sections, FTS and relations (no new tables required).
-  Document publication failures are recorded in durable pending markers;
-  new work is blocked until `tx-document-reconcile` succeeds. Apply is
-  **never repeated** solely to repair a transaction document.
-- `tx_retention_required=true`: implies the document policy must also be
-  enabled. A post-verify candidate snapshot is stored as SHA-addressed
-  immutable blobs. Before a new checkout, a configurable
-  `tx_max_materialized=10` cap makes the pool compact only terminal,
-  projected records. All transaction bytes are saved and re-read before
-  large working directories are discarded. If no safe eviction exists,
-  checkout fails closed rather than deleting protected candidate work.
-- `tx-note` records explicitly attributed findings, failed approaches,
-  inherited atomic references and next actions. Entries are declared
-  observations, **not verified gate evidence or deployment receipts**.
-- `tx-pool-status`, `tx-compact`, `tx-rehydrate` expose the retention
-  and restoration operations. The vault does not garbage-collect shared
-  content and it does not grant a new candidate a former candidate's
-  verification.
+Transaction documents/retention are separately configured obligations. Native publication/reconciliation owns their source and projection; never repeat successful Apply solely to repair a missing projection. Retirement removes materialized terminal work only after complete verified evidence and projected commitment; preserve recovery, dependencies and unshipped work. Historical rows without original scope remain unresolved, never assigned to the current task.
 
-All three flags default to **false** for compatibility with existing
-installed projects. Do not enable on an existing project instance before
-verifying the exact local environment, migrations, recovery paths and required
-provider credentials. Existing historical TX are not automatically imported.
+Earlier revision1 described a ten-worktree cap and full-archive mechanics here. Its exact bytes remain in this native transaction baseline/history. That paragraph is not the current nine-worktree recycling contract and does not satisfy the Human's information-preserving history replacement requirement. Implementation/acceptance of that replacement remains open; no current full archive is removed on this text's authority.
 
 Current limitations: only the ordinary public Apply has the opt-in JEV
 admission check; other mutation kinds still require separate JEV integration.

@@ -40,6 +40,546 @@ def _replay_ast_sha256(node):
 
 
 class TransactionDocumentIntegrationTests(unittest.TestCase):
+    def _native_reason_correction_fixture(self, *, compact=False):
+        fixture = self.fixture()
+        tx = fixture.checkout()["transaction_id"]
+        fixture.engine.abort(tx)
+        analysis, _ = self.completed_analysis(fixture, tx, disposition="RETAIN_EVIDENCE")
+        fixture.engine.submit_recycling(tx, analysis)
+        if compact:
+            fixture.engine.config.raw["tx_retention_required"] = True
+            fixture.engine.compact_transaction(tx)
+        _, state = fixture.engine._load_transaction(tx)
+        row = next(item for item in state["recycling"]["decisions"] if item["path"] == "app.py")
+        request = {"schema": "werkfaden-tx-review-correction-request/v1", "transaction_id": tx,
+            "inventory_sha256": state["recycling"]["inventory_sha256"],
+            "base_analysis_sha256": state["recycling"]["analysis_sha256"],
+            "previous_head_sha256": state["recycling"]["analysis_sha256"],
+            "rationale": "Correct the historical declared purpose without changing permissions or source identity",
+            "rows": [{"unit_id": row["unit_id"], "expected_reason_sha256": hashlib.sha256(row["reason"].encode()).hexdigest(),
+                "reason": "This retained file is application implementation evidence; no adoption or execution is certified",
+                "evidence_refs": ["KAIROS:docs/APP_BEHAVIOR.md"]}]}
+        return fixture, tx, request, state
+
+    def _submit_reason_correction(self, fixture, tx, request):
+        return fixture.engine.annotate_transaction(tx, kind="review_correction",
+            summary="Correct an exact historical file reason with immutable source provenance",
+            evidence="KAIROS:docs/APP_BEHAVIOR.md", correction=request)
+
+    def test_public_history_cli_and_atomic_note_use_compact_identity_without_legacy_archive(self):
+        from runtime_sync_workshop.cli import _parser, execute
+        from runtime_sync_workshop.tx_retention import read_information_history, _object_path, vault_dir
+        fixture, tx, _, _ = self._native_reason_correction_fixture(compact=True)
+        root, state = fixture.engine._load_transaction(tx)
+        reference = state["compaction"]["information_history"]
+        data = read_information_history(fixture.engine, reference)
+        app = next(row for row in data["units"] if row["unit"]["path"] == "app.py")
+        old_manifest = Path(state["compaction"]["complete_manifest"])
+        old_manifest.rename(root / "fixture-retired-manifest.json")
+        blob = _object_path(vault_dir(fixture.engine), app["header"]["after_sha256"])
+        blob.rename(blob.with_name(blob.name + ".fixture-retired"))
+        before = (root / "state.json").read_bytes()
+        args = ["--config", str(fixture.engine.config.config_path), "tx-history-read", tx]
+        with patch("runtime_sync_workshop.tx_retention._verified_plan", side_effect=AssertionError("legacy archive inspected")):
+            index = execute(_parser().parse_args(args + ["--limit", "1"]))
+            unit = execute(_parser().parse_args(args + ["--path", "app.py", "--limit", "1"]))
+            self.assertEqual((root / "state.json").read_bytes(), before)
+            self.assertEqual(len(index["rows"]), 1)
+            self.assertEqual(index["next_offset"], 1)
+            self.assertEqual(unit["page_unit"], "spans")
+            self.assertEqual(unit["page"]["header"], app["header"])
+            self.assertEqual(index["snapshot_scope"], "committed_compaction")
+            proof = data["evidence"][0]["proof"]
+            evidence = execute(_parser().parse_args(args + ["--evidence", proof["locator"],
+                "--content-sha256", proof["content_sha256"], "--limit", "16", "--owners-limit", "1"]))
+            self.assertEqual(evidence["page_unit"], "bytes")
+            self.assertLessEqual(len(evidence["page"]["owners"]), 1)
+            fixture.engine.annotate_transaction(tx, kind="observation",
+                summary="Bind exact historical file identity without requiring the former whole environment",
+                evidence="Existing compact source identity only; no correctness or reuse claim",
+                atomic_id=app["unit"]["unit_id"], source_tx=tx)
+            after = fixture.engine.read_transaction_history(tx, limit=1)
+        self.assertEqual(after["snapshot_state_sha256"], index["snapshot_state_sha256"])
+        self.assertNotEqual(after["current_state_sha256"], index["current_state_sha256"])
+        self.assertFalse((root / "work").exists())
+        self.assert_special_projected(fixture, tx, "ABORTED")
+
+    def test_public_history_refuses_broken_modern_authority_without_legacy_fallback(self):
+        from runtime_sync_workshop.util import WorkshopError
+        from runtime_sync_workshop.tx_retention import _object_path, vault_dir
+        for fault in ("commit", "receipt", "object"):
+            with self.subTest(fault=fault):
+                fixture, tx, _, _ = self._native_reason_correction_fixture(compact=True)
+                root, state = fixture.engine._load_transaction(tx)
+                if fault == "commit":
+                    (root / "compaction-committed.json").unlink()
+                elif fault == "receipt":
+                    path = root / "compaction.json"
+                    receipt = json.loads(path.read_bytes())
+                    receipt["information_history"]["sha256"] = "0" * 64
+                    path.write_text(json.dumps(receipt), encoding="utf-8")
+                else:
+                    _object_path(vault_dir(fixture.engine), state["compaction"]["information_history"]["sha256"]).write_bytes(b"corrupt")
+                before = (root / "state.json").read_bytes()
+                with patch("runtime_sync_workshop.tx_retention._verified_plan", side_effect=AssertionError("legacy fallback used")):
+                    with self.assertRaises(WorkshopError):
+                        fixture.engine.read_transaction_history(tx)
+                    with self.assertRaises(WorkshopError):
+                        fixture.engine._archived_note_inventory(tx)
+                self.assertEqual((root / "state.json").read_bytes(), before)
+
+    def test_public_history_preserves_legacy_no_information_inventory_route(self):
+        from runtime_sync_workshop import tx_retention as retention
+        original = retention.snapshot
+        def legacy_snapshot(engine, transaction_id, **kwargs):
+            saved = original(engine, transaction_id, **kwargs)
+            manifest = json.loads(Path(saved["manifest"]).read_bytes())
+            manifest.pop("information_history")
+            raw = json.dumps(manifest, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+            digest = hashlib.sha256(raw).hexdigest()
+            path = Path(saved["manifest"]).with_name(transaction_id + "-" + digest + ".json")
+            path.write_bytes(raw)
+            return {**saved, "manifest": str(path), "sha256": digest}
+        with patch.object(retention, "snapshot", side_effect=legacy_snapshot):
+            fixture, tx, _, _ = self._native_reason_correction_fixture(compact=True)
+        state = fixture.engine._load_transaction(tx)[1]
+        self.assertNotIn("information_history", state["compaction"])
+        inventory = fixture.engine._archived_note_inventory(tx)
+        self.assertTrue(any(row["path"] == "app.py" for row in inventory["units"]))
+        from runtime_sync_workshop.util import WorkshopError
+        with self.assertRaises(WorkshopError) as error:
+            fixture.engine.read_transaction_history(tx)
+        self.assertEqual(error.exception.code, "TX_INFORMATION_UNAVAILABLE")
+
+    def test_compaction_freezes_declared_log_and_unit_evidence_independent_of_legacy_archive(self):
+        from runtime_sync_workshop.tx_retention import read_information_history, read_information_evidence, _object_path, vault_dir
+        fixture = self.fixture()
+        tx = fixture.checkout()["transaction_id"]
+        root = fixture.engine._transaction_path(tx)
+        log = root / "review/frozen_test.txt"
+        observed = b"observed native fixture failure; not independent truth\n" * 1000
+        log.write_bytes(observed)
+        fixture.engine.abort(tx)
+        analysis, _ = self.completed_analysis(fixture, tx, disposition="RETAIN_EVIDENCE")
+        proposal = json.loads(analysis.read_text(encoding="utf-8"))
+        for row in proposal["decisions"]:
+            row["evidence_refs"] = ["TX:work/app.py", "TX:review/frozen_test.txt"]
+        analysis.write_text(json.dumps(proposal), encoding="utf-8")
+        fixture.engine.submit_recycling(tx, analysis)
+        log.write_bytes(b"later unrelated text")
+        fixture.engine.compact_transaction(tx)
+        state = self.assert_special_projected(fixture, tx, "ABORTED")
+        ref = state["compaction"]["information_history"]
+        data = read_information_history(fixture.engine, ref, verify_records=True)
+        self.assertEqual(data["coverage"]["evidence_payloads"], "declared_proofs_bound")
+        app = next(row for row in data["units"] if row["unit"]["path"] == "app.py")
+        source_blob = _object_path(vault_dir(fixture.engine), app["header"]["after_sha256"])
+        source_blob.rename(source_blob.with_name(source_blob.name + ".fixture-retired"))
+        Path(state["compaction"]["complete_manifest"]).rename(root / "fixture-retired-manifest.json")
+        with patch("runtime_sync_workshop.tx_retention._verified_plan", side_effect=AssertionError("legacy archive reader used")):
+            page = read_information_evidence(fixture.engine, ref, "TX:work/app.py", app["header"]["after_sha256"])
+            payload = read_information_evidence(fixture.engine, ref, "TX:review/frozen_test.txt", hashlib.sha256(observed).hexdigest())
+        self.assertEqual(page["binding_kind"], "unit_identity")
+        import base64
+        self.assertEqual(base64.b64decode(payload["observed_payload"]["payload"]), observed)
+        self.assertFalse((root / "work").exists())
+
+    def test_compaction_projects_verified_information_reference_and_reader_survives_restart(self):
+        from runtime_sync_workshop.tx_retention import read_information_history, read_information_unit
+        from runtime_sync_workshop.engine import WorkshopEngine
+        fixture, tx, _, _ = self._native_reason_correction_fixture(compact=True)
+        state = self.assert_special_projected(fixture, tx, "ABORTED")
+        ref = state["compaction"]["information_history"]
+        reopened = WorkshopEngine(fixture.engine.config.config_path)
+        data = read_information_history(reopened, ref, verify_records=True)
+        self.assertEqual(data["transaction_id"], tx)
+        self.assertFalse(data["coverage"]["complete_history"])
+        document = fixture.workspace / document_path(tx)
+        self.assertIn(ref["sha256"], document.read_text(encoding="utf-8"))
+        self.assertFalse((fixture.engine._transaction_path(tx) / "work").exists())
+        if data["units"]:
+            row = data["units"][0]
+            page = read_information_unit(reopened, ref, row["unit"]["path"])
+            self.assertEqual(page["header"], row["header"])
+
+    def test_reason_correction_uses_exact_archived_work_evidence_after_compaction(self):
+        fixture, tx, request, before = self._native_reason_correction_fixture(compact=True)
+        root = fixture.engine._transaction_path(tx)
+        request["rows"][0]["evidence_refs"] = ["TX:work/app.py"]
+        manifest = json.loads(Path(before["compaction"]["complete_manifest"]).read_text(encoding="utf-8"))
+        expected = manifest["files"]["work/app.py"]["sha256"]
+        result = self._submit_reason_correction(fixture, tx, request)
+        self.assertFalse(result["replayed"])
+        after = self.assert_special_projected(fixture, tx, "ABORTED")
+        proof = after["recycling_corrections"][-1]["packet"]["rows"][0]["evidence_proofs"][0]
+        self.assertEqual(proof["locator"], "TX:work/app.py")
+        self.assertEqual(proof["content_sha256"], expected)
+        self.assertEqual(after["recycling"], before["recycling"])
+        self.assertEqual(after["compaction"], before["compaction"])
+        self.assertFalse((root / "work").exists())
+        replay = self._submit_reason_correction(fixture, tx, request)
+        self.assertTrue(replay["replayed"])
+        self.assertEqual(fixture.engine._load_transaction(tx)[1]["tx_event_id"], after["tx_event_id"])
+
+    def test_reason_correction_rejects_corrupt_archived_work_evidence_without_mutation(self):
+        from runtime_sync_workshop.tx_retention import archived_evidence
+        from runtime_sync_workshop.util import WorkshopError
+        fixture, tx, request, _ = self._native_reason_correction_fixture(compact=True)
+        request["rows"][0]["evidence_refs"] = ["TX:work/app.py"]
+        blob = archived_evidence(fixture.engine, tx, "work/app.py")
+        blob.write_bytes(b"corrupt archived evidence")
+        before = self._note_identity_snapshot(fixture, tx)
+        with self.assertRaises(WorkshopError):
+            self._submit_reason_correction(fixture, tx, request)
+        self.assertEqual(self._note_identity_snapshot(fixture, tx), before)
+
+    def test_reason_correction_native_terminal_and_compacted_sources_are_idempotent(self):
+        for compact in (False, True):
+            with self.subTest(compact=compact):
+                fixture, tx, request, before = self._native_reason_correction_fixture(compact=compact)
+                root = fixture.engine._transaction_path(tx)
+                result = self._submit_reason_correction(fixture, tx, request)
+                self.assertFalse(result["replayed"])
+                state = self.assert_special_projected(fixture, tx, "ABORTED")
+                self.assertEqual(state["recycling"], before["recycling"])
+                self.assertEqual(state.get("original_scope"), before.get("original_scope"))
+                self.assertEqual(state.get("compaction"), before.get("compaction"))
+                self.assertEqual(state["tx_event_sequence"], before["tx_event_sequence"] + 1)
+                self.assertEqual(len(state["recycling_corrections"]), 1)
+                if compact:
+                    self.assertFalse((root / "work").exists())
+                with closing(sqlite3.connect(fixture.database)) as connection:
+                    row = connection.execute("SELECT reason,disposition FROM tx_recycling_atoms WHERE artifact_id=? AND unit_id=?",
+                        (document_id(tx), request["rows"][0]["unit_id"])).fetchone()
+                self.assertEqual(row, (request["rows"][0]["reason"], "RETAIN_EVIDENCE"))
+                event = state["tx_event_id"]
+                second = self._submit_reason_correction(fixture, tx, request)
+                self.assertTrue(second["replayed"])
+                after = self.assert_special_projected(fixture, tx, "ABORTED")
+                self.assertEqual(after["tx_event_id"], event)
+                self.assertEqual(after["tx_event_sequence"], state["tx_event_sequence"])
+                self.assertEqual(len(list((root / "review-corrections").glob("*.json"))), 1)
+
+    def test_reason_correction_native_refusals_do_not_write_material_or_projection(self):
+        import copy
+        from runtime_sync_workshop.util import WorkshopError
+        fixture, tx, request, _ = self._native_reason_correction_fixture()
+        for case in ("permission", "unknown", "head", "old-reason", "evidence"):
+            with self.subTest(case=case):
+                changed = copy.deepcopy(request)
+                if case == "permission": changed["rows"][0]["disposition"] = "REJECT_FOR_REUSE"
+                elif case == "unknown": changed["rows"][0]["unit_id"] = "FILE_CHANGE_" + "0" * 32
+                elif case == "head": changed["previous_head_sha256"] = "2" * 64
+                elif case == "old-reason": changed["rows"][0]["expected_reason_sha256"] = "2" * 64
+                else: changed["rows"][0]["evidence_refs"] = ["KAIROS:docs/missing.md"]
+                before = self._note_identity_snapshot(fixture, tx)
+                with self.assertRaises(WorkshopError):
+                    self._submit_reason_correction(fixture, tx, changed)
+                self.assertEqual(self._note_identity_snapshot(fixture, tx), before)
+                self.assertFalse((fixture.engine._transaction_path(tx) / "review-corrections").exists())
+
+    def test_reason_correction_child_publication_outage_replays_one_material_event(self):
+        from runtime_sync_workshop.engine import WorkshopEngine
+        from kairos import heartbeat
+        fixture, tx, request, before = self._native_reason_correction_fixture()
+        original = heartbeat.run_heartbeat
+        observed = []
+        def interrupt(*args, **kwargs):
+            if kwargs.get("trigger") == "workshop-recycling-chunk-sources":
+                observed.append(kwargs)
+                raise OSError("injected correction child publication interruption")
+            return original(*args, **kwargs)
+        with patch.object(heartbeat, "run_heartbeat", side_effect=interrupt):
+            with self.assertRaises(Exception):
+                self._submit_reason_correction(fixture, tx, request)
+        self.assertEqual(len(observed), 1)
+        _, interrupted = fixture.engine._load_transaction(tx)
+        self.assertEqual(interrupted["tx_event_sequence"], before["tx_event_sequence"] + 1)
+        self.assertEqual(len(interrupted["recycling_corrections"]), 1)
+        fixture.engine = WorkshopEngine(fixture.engine.config.config_path)
+        result = self._submit_reason_correction(fixture, tx, request)
+        self.assertTrue(result["replayed"])
+        after = self.assert_special_projected(fixture, tx, "ABORTED")
+        self.assertEqual(after["tx_event_id"], interrupted["tx_event_id"])
+        self.assertEqual(len(after["recycling_corrections"]), 1)
+
+    def test_reason_correction_receipt_and_native_precommit_outages_keep_exact_packet_and_event(self):
+        from runtime_sync_workshop import engine as owner
+        from runtime_sync_workshop.engine import WorkshopEngine
+        from runtime_sync_workshop.tx_lifecycle import event_intents
+        for boundary in ("receipt", "state"):
+            with self.subTest(boundary=boundary):
+                fixture, tx, request, before = self._native_reason_correction_fixture()
+                root = fixture.engine._transaction_path(tx)
+                old_bytes = (root / "state.json").read_bytes()
+                target = fixture.engine if boundary == "receipt" else owner._CoreWorkshopEngine
+                method = "_save_terminal_history" if boundary == "receipt" else "_save_transaction"
+                with patch.object(target, method, side_effect=OSError("injected correction precommit interruption")):
+                    with self.assertRaises(OSError):
+                        self._submit_reason_correction(fixture, tx, request)
+                self.assertEqual((root / "state.json").read_bytes(), old_bytes)
+                receipt = next((root / "review-corrections").glob("*.json"))
+                exact = receipt.read_bytes()
+                intents = event_intents(fixture.engine, tx)
+                self.assertEqual(len(intents), 0 if boundary == "receipt" else 1)
+                event = intents[0][1]["target_state"]["tx_event_id"] if intents else None
+                fixture.engine = WorkshopEngine(fixture.engine.config.config_path)
+                result = self._submit_reason_correction(fixture, tx, request)
+                after = self.assert_special_projected(fixture, tx, "ABORTED")
+                self.assertEqual(receipt.read_bytes(), exact)
+                self.assertEqual(after["tx_event_sequence"], before["tx_event_sequence"] + 1)
+                self.assertEqual(len(after["recycling_corrections"]), 1)
+                if event:
+                    self.assertEqual(after["tx_event_id"], event)
+                    self.assertTrue(result["replayed"])
+
+    def test_reason_correction_parent_publication_outage_replays_exact_event(self):
+        from runtime_sync_workshop.engine import WorkshopEngine
+        from kairos import heartbeat
+        fixture, tx, request, before = self._native_reason_correction_fixture()
+        original = heartbeat.run_heartbeat
+        def interrupt(*args, **kwargs):
+            if kwargs.get("trigger") == "workshop-transaction-document:" + tx:
+                raise OSError("injected correction parent publication interruption")
+            return original(*args, **kwargs)
+        with patch.object(heartbeat, "run_heartbeat", side_effect=interrupt):
+            with self.assertRaises(Exception):
+                self._submit_reason_correction(fixture, tx, request)
+        _, interrupted = fixture.engine._load_transaction(tx)
+        self.assertEqual(interrupted["tx_event_sequence"], before["tx_event_sequence"] + 1)
+        fixture.engine = WorkshopEngine(fixture.engine.config.config_path)
+        result = self._submit_reason_correction(fixture, tx, request)
+        after = self.assert_special_projected(fixture, tx, "ABORTED")
+        self.assertTrue(result["replayed"])
+        self.assertEqual(after["tx_event_id"], interrupted["tx_event_id"])
+        self.assertEqual(len(after["recycling_corrections"]), 1)
+
+    def test_reason_correction_chain_rejects_old_heads_and_preserves_each_source(self):
+        import copy
+        from runtime_sync_workshop.util import WorkshopError
+        fixture, tx, request, _ = self._native_reason_correction_fixture()
+        first = self._submit_reason_correction(fixture, tx, request)
+        second = copy.deepcopy(request)
+        second["previous_head_sha256"] = first["receipt_sha256"]
+        second["rows"][0]["expected_reason_sha256"] = hashlib.sha256(request["rows"][0]["reason"].encode()).hexdigest()
+        second["rows"][0]["reason"] = "This exact application source remains retained evidence after a second clarified declaration"
+        self._submit_reason_correction(fixture, tx, second)
+        state = self.assert_special_projected(fixture, tx, "ABORTED")
+        self.assertEqual(len(state["recycling_corrections"]), 2)
+        third = copy.deepcopy(second)
+        third["rows"][0]["reason"] = "An obsolete-head request must never replace a more recent correction declaration"
+        before = self._note_identity_snapshot(fixture, tx)
+        with self.assertRaises(WorkshopError) as refused:
+            self._submit_reason_correction(fixture, tx, third)
+        self.assertEqual(refused.exception.code, "TX_CORRECTION_STALE")
+        self.assertEqual(self._note_identity_snapshot(fixture, tx), before)
+        replay = self._submit_reason_correction(fixture, tx, request)
+        self.assertTrue(replay["replayed"])
+        after = self.assert_special_projected(fixture, tx, "ABORTED")
+        self.assertEqual(after["tx_event_id"], state["tx_event_id"])
+        with closing(sqlite3.connect(fixture.database)) as connection:
+            reason = connection.execute("SELECT reason FROM tx_recycling_atoms WHERE artifact_id=? AND unit_id=?",
+                (document_id(tx), request["rows"][0]["unit_id"])).fetchone()[0]
+        self.assertEqual(reason, second["rows"][0]["reason"])
+
+    def test_reason_correction_retry_does_not_recover_an_unrelated_note_intent(self):
+        from runtime_sync_workshop import engine as owner
+        from runtime_sync_workshop.util import WorkshopError
+        from runtime_sync_workshop.tx_lifecycle import event_intents
+        fixture, tx, request, _ = self._native_reason_correction_fixture()
+        self._submit_reason_correction(fixture, tx, request)
+        with patch.object(owner._CoreWorkshopEngine, "_save_transaction", side_effect=OSError("unrelated note precommit")):
+            with self.assertRaises(OSError):
+                fixture.engine.annotate_transaction(tx, kind="observation",
+                    summary="An independently authorized note must retain its own recovery boundary",
+                    evidence="KAIROS:docs/APP_BEHAVIOR.md")
+        self.assertEqual(len(event_intents(fixture.engine, tx)), 1)
+        before = self._note_identity_snapshot(fixture, tx)
+        with self.assertRaises(WorkshopError) as refused:
+            self._submit_reason_correction(fixture, tx, request)
+        self.assertEqual(refused.exception.code, "TX_CORRECTION_PENDING_CONFLICT")
+        self.assertEqual(self._note_identity_snapshot(fixture, tx), before)
+        fixture.engine.reconcile_transaction_document(tx)
+        self.assert_special_projected(fixture, tx, "ABORTED")
+
+    def test_reason_correction_cli_executes_and_replays_bounded_request(self):
+        fixture, tx, request, _ = self._native_reason_correction_fixture()
+        request_path = fixture.engine._transaction_path(tx) / "review" / "correction_request.json"
+        request_path.parent.mkdir(parents=True, exist_ok=True)
+        request_path.write_text(json.dumps(request), encoding="utf-8")
+        command = [sys.executable, "-B", "-m", "runtime_sync_workshop", "--config",
+                   str(fixture.engine.config.config_path), "tx-note", tx, "--kind", "review_correction",
+                   "--summary", "Correct the exact declared historical reason through the public CLI",
+                   "--evidence", "KAIROS:docs/APP_BEHAVIOR.md", "--correction", str(request_path)]
+        for replay in (False, True):
+            result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(json.loads(result.stdout)["replayed"], replay)
+        self.assert_special_projected(fixture, tx, "ABORTED")
+
+    def _note_identity_snapshot(self, fixture, tx):
+        root, _ = fixture.engine._load_transaction(tx)
+        paths = [root / "state.json", fixture.workspace / document_path(tx),
+                 fixture.engine.seal_path, fixture.engine.lease_path]
+        paths.extend(p for p in fixture.engine.config.state_directory.rglob("*") if p.is_file())
+        files = {str(p): p.read_bytes() if p.is_file() else None for p in paths}
+        with closing(sqlite3.connect(fixture.database)) as connection:
+            database = "\n".join(connection.iterdump())
+        return files, database
+
+    def test_note_refuses_unknown_or_malformed_atomic_ids_without_projection_writes(self):
+        from runtime_sync_workshop.util import WorkshopError
+        for terminal in (False, True):
+            fixture = self.fixture()
+            tx = fixture.checkout()["transaction_id"]
+            if terminal:
+                fixture.engine.abort(tx)
+            for invalid in ("A1", "FILE_CHANGE_deadbeef", "FILE_CHANGE_" + "0" * 32):
+                with self.subTest(terminal=terminal, invalid=invalid):
+                    before = self._note_identity_snapshot(fixture, tx)
+                    with self.assertRaises(WorkshopError) as refused:
+                        fixture.engine.annotate_transaction(tx, kind="observation",
+                            summary="Reject an unbound annotation identity before recording it",
+                            evidence="docs/APP_BEHAVIOR.md#s-behavior", atomic_id=invalid)
+                    self.assertEqual(refused.exception.code, "TX_NOTE_ATOMIC_REFERENCE_INVALID")
+                    self.assertEqual(self._note_identity_snapshot(fixture, tx), before)
+
+    def test_note_refuses_unknown_or_malformed_source_transaction_without_writes(self):
+        from runtime_sync_workshop.util import WorkshopError
+        fixture = self.fixture()
+        tx = fixture.checkout()["transaction_id"]
+        for invalid in ("../outside", "TXN_" + "0" * 24):
+            with self.subTest(source=invalid):
+                before = self._note_identity_snapshot(fixture, tx)
+                with self.assertRaises(WorkshopError) as refused:
+                    fixture.engine.annotate_transaction(tx, kind="observation",
+                        summary="Reject an unavailable source identity without changing history",
+                        evidence="docs/APP_BEHAVIOR.md#s-behavior", source_tx=invalid)
+                self.assertEqual(refused.exception.code, "TX_NOTE_SOURCE_REFERENCE_INVALID")
+                self.assertEqual(self._note_identity_snapshot(fixture, tx), before)
+
+    def test_note_binds_actual_current_inventory_and_keeps_prose_unverified_in_sql(self):
+        from runtime_sync_workshop.tx_recycling import inventory
+        fixture = self.fixture()
+        tx = fixture.checkout()["transaction_id"]
+        manifest = inventory(fixture.engine, tx, persist=False)
+        unit = next(u for u in manifest["units"] if u["path"] == "app.py")
+        _, before = fixture.engine._load_transaction(tx)
+        fixture.engine.annotate_transaction(tx, kind="verification",
+            summary="PASS declared by caller; the native binding verifies identity only",
+            evidence="docs/APP_BEHAVIOR.md#s-behavior", atomic_id=unit["unit_id"])
+        after = self.assert_special_projected(fixture, tx, before["state"])
+        note = after["transaction_notes"][-1]
+        self.assertEqual(note["atomic_id"], unit["unit_id"])
+        self.assertEqual(note["verification"], "DECLARED_NOT_INDEPENDENTLY_VERIFIED")
+        self.assertEqual(note["atomic_reference"], {
+            "binding": "NATIVE_INVENTORY_IDENTITY_ONLY", "transaction_id": tx,
+            "inventory_sha256": manifest["inventory_sha256"], "path": unit["path"],
+            "baseline_sha256": unit["baseline_sha256"], "candidate_sha256": unit["candidate_sha256"]})
+        self.assertEqual(after["tx_event_sequence"], before["tx_event_sequence"] + 1)
+        self.assertEqual(after["original_scope"], before["original_scope"])
+        body = (fixture.workspace / document_path(tx)).read_text(encoding="utf-8")
+        with closing(sqlite3.connect(fixture.database)) as connection:
+            rows = connection.execute("SELECT * FROM sections WHERE artifact_id=?", (document_id(tx),)).fetchall()
+        for text in (body, json.dumps(rows)):
+            self.assertIn("NATIVE_INVENTORY_IDENTITY_ONLY", text)
+            self.assertIn("DECLARED_NOT_INDEPENDENTLY_VERIFIED", text)
+            self.assertIn(unit["candidate_sha256"], text)
+
+    def test_note_foreign_atomic_reference_requires_explicit_existing_source(self):
+        from runtime_sync_workshop.tx_recycling import inventory
+        from runtime_sync_workshop.util import WorkshopError
+        fixture = self.fixture()
+        source = fixture.checkout()["transaction_id"]
+        fixture.engine.abort(source)
+        source_root, _ = fixture.engine._load_transaction(source)
+        source_bytes = (source_root / "state.json").read_bytes()
+        manifest = inventory(fixture.engine, source, persist=False)
+        unit = next(u for u in manifest["units"] if u["path"] == "app.py")
+        tx = fixture.checkout()["transaction_id"]
+        root, _ = fixture.engine._load_transaction(tx)
+        candidate = root / "work" / "app.py"
+        candidate.write_bytes(candidate.read_bytes() + b"\n# distinct target candidate identity\n")
+        target = inventory(fixture.engine, tx, persist=False)
+        self.assertNotIn(unit["unit_id"], {u["unit_id"] for u in target["units"]})
+        before = self._note_identity_snapshot(fixture, tx)
+        with self.assertRaises(WorkshopError) as refused:
+            fixture.engine.annotate_transaction(tx, kind="observation",
+                summary="An implicit foreign atomic identity must be refused before mutation",
+                evidence="docs/APP_BEHAVIOR.md#s-behavior", atomic_id=unit["unit_id"])
+        self.assertEqual(refused.exception.code, "TX_NOTE_ATOMIC_REFERENCE_INVALID")
+        self.assertEqual(self._note_identity_snapshot(fixture, tx), before)
+        fixture.engine.annotate_transaction(tx, kind="observation",
+            summary="Explicit source identifies recorded bytes without granting adoption",
+            evidence="docs/APP_BEHAVIOR.md#s-behavior", atomic_id=unit["unit_id"], source_tx=source)
+        _, after = fixture.engine._load_transaction(tx)
+        note = after["transaction_notes"][-1]
+        self.assertEqual(note["source_transaction"], source)
+        self.assertEqual(note["atomic_reference"]["transaction_id"], source)
+        self.assertEqual(note["atomic_reference"]["inventory_sha256"], manifest["inventory_sha256"])
+        self.assertEqual((source_root / "state.json").read_bytes(), source_bytes)
+
+    def test_note_atomic_reference_survives_native_archive_and_compaction(self):
+        from runtime_sync_workshop.tx_recycling import inventory
+        fixture = self.fixture()
+        tx = fixture.checkout()["transaction_id"]
+        fixture.engine.abort(tx)
+        analysis, inspected = self.completed_analysis(fixture, tx)
+        manifest = inventory(fixture.engine, tx, persist=False)
+        unit = next(u for u in manifest["units"] if u["path"] == "app.py")
+        fixture.engine.submit_recycling(tx, analysis)
+        fixture.engine.config.raw["tx_retention_required"] = True
+        fixture.engine.compact_transaction(tx)
+        root, _ = fixture.engine._load_transaction(tx)
+        self.assertFalse((root / "work").exists())
+        fixture.engine.annotate_transaction(tx, kind="observation",
+            summary="Bind the exact retained atomic unit after materialized copies are removed",
+            evidence="docs/APP_BEHAVIOR.md#s-behavior", atomic_id=unit["unit_id"])
+        after = self.assert_special_projected(fixture, tx, "ABORTED")
+        reference = after["transaction_notes"][-1]["atomic_reference"]
+        self.assertEqual(reference["inventory_sha256"], inspected["inventory_sha256"])
+        self.assertEqual(reference["candidate_sha256"], unit["candidate_sha256"])
+        self.assertFalse((root / "work").exists())
+
+    def test_note_compacted_reference_refuses_changed_or_missing_inventory_without_writes(self):
+        from runtime_sync_workshop.util import WorkshopError
+        for change in ("tamper", "missing"):
+            with self.subTest(change=change):
+                fixture = self.fixture()
+                tx = fixture.checkout()["transaction_id"]
+                fixture.engine.abort(tx)
+                analysis, inspected = self.completed_analysis(fixture, tx)
+                payload = json.loads(Path(inspected["inventory_path"]).read_text(encoding="utf-8"))
+                unit = next(u for u in payload["units"] if u["path"] == "app.py")
+                fixture.engine.submit_recycling(tx, analysis)
+                fixture.engine.config.raw["tx_retention_required"] = True
+                fixture.engine.compact_transaction(tx)
+                inventory_path = Path(inspected["inventory_path"])
+                if change == "tamper":
+                    inventory_path.write_bytes(inventory_path.read_bytes() + b" ")
+                else:
+                    inventory_path.unlink()
+                before = self._note_identity_snapshot(fixture, tx)
+                with self.assertRaises(WorkshopError) as refused:
+                    fixture.engine.annotate_transaction(tx, kind="observation",
+                        summary="A compacted reference requires its exact retained inventory evidence",
+                        evidence="docs/APP_BEHAVIOR.md#s-behavior", atomic_id=unit["unit_id"])
+                self.assertEqual(refused.exception.code, "TX_NOTE_ARCHIVE_REFERENCE_INVALID")
+                self.assertEqual(self._note_identity_snapshot(fixture, tx), before)
+
+    def test_note_empty_references_preserve_legacy_declaration_shape(self):
+        fixture = self.fixture()
+        tx = fixture.checkout()["transaction_id"]
+        fixture.engine.annotate_transaction(tx, kind="observation",
+            summary="Ordinary unbound observation remains an explicit caller declaration",
+            evidence="docs/APP_BEHAVIOR.md#s-behavior")
+        _, state = fixture.engine._load_transaction(tx)
+        note = state["transaction_notes"][-1]
+        self.assertEqual(note["atomic_id"], "")
+        self.assertEqual(note["source_transaction"], "")
+        self.assertNotIn("atomic_reference", note)
+        self.assertEqual(note["verification"], "DECLARED_NOT_INDEPENDENTLY_VERIFIED")
+
     def test_replay_ast_fingerprint_keeps_semantic_changes_and_ignores_locations(self):
         source = "def read(value):\n    if value:\n        return 1\n    return 0\n"
         original = ast.parse(source).body[0]

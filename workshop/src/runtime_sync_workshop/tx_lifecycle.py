@@ -88,6 +88,7 @@ def scope_from_checkout(workspace: Path) -> dict[str, Any] | None:
             "goal_id": current["active_goal"],
             "milestone_id": current["active_milestone"],
             "task_id": current["active_task"],
+            "criterion_id": current.get("active_criterion"),
             "loop": current["loop"],
         }
         if (any(not isinstance(scope[key], str) or not scope[key]
@@ -101,6 +102,39 @@ def scope_from_checkout(workspace: Path) -> dict[str, Any] | None:
                 "binding_kind": "CHECKOUT_OBSERVED"}
     except (OSError, KeyError, TypeError, ValueError):
         return None
+
+
+OPERATION_SCOPE_SCHEMA = "werkfaden-operation-scope/v1"
+OPERATION_SCOPE_KEYS = ("workspace_id", "goal_id", "milestone_id", "task_id", "criterion_id", "loop")
+
+
+def validate_operation_scope(value: Any) -> dict[str, Any]:
+    """Validate the caller's frozen semantic scope; timestamps are not identity."""
+    if (not isinstance(value, dict)
+            or set(value) != {"schema", *OPERATION_SCOPE_KEYS}
+            or value.get("schema") != OPERATION_SCOPE_SCHEMA
+            or any(not isinstance(value.get(key), str) or not value[key].strip()
+                   for key in OPERATION_SCOPE_KEYS if key != "loop")
+            or type(value.get("loop")) is not int or value["loop"] < 1):
+        raise WorkshopError("TX_OPERATION_SCOPE_INVALID", "expected an exact complete operation-scope contract")
+    return dict(value)
+
+
+def operation_scope(workspace: Path) -> dict[str, Any]:
+    observed = scope_from_checkout(workspace)
+    if not observed:
+        raise WorkshopError("TX_OPERATION_SCOPE_UNAVAILABLE", "current project scope is unavailable")
+    return validate_operation_scope({"schema": OPERATION_SCOPE_SCHEMA,
+                                    **{key: observed.get(key) for key in OPERATION_SCOPE_KEYS}})
+
+
+def assert_operation_scope(workspace: Path, expected: dict[str, Any]) -> dict[str, Any]:
+    expected = validate_operation_scope(expected)
+    actual = operation_scope(workspace)
+    if actual != expected:
+        raise WorkshopError("TX_OPERATION_SCOPE_CHANGED", "project scope changed after operation preflight",
+                            details={"expected": expected, "actual": actual})
+    return expected
 
 
 def stage_lifecycle_event(engine: Any, root: Path, state: dict[str, Any], *,
@@ -140,6 +174,11 @@ def stage_lifecycle_event(engine: Any, root: Path, state: dict[str, Any], *,
         state["document_projection_required"] = True
     if not old and "original_scope" not in state:
         original = scope_from_checkout(engine.config.kairos_workspace)
+        bound = state.get("operation_scope")
+        if bound is not None:
+            expected = validate_operation_scope(bound)
+            if not original or any(original.get(key) != expected[key] for key in OPERATION_SCOPE_KEYS):
+                raise WorkshopError("TX_OPERATION_SCOPE_CHANGED", "checkout scope changed before its first native event")
         if original:
             state["original_scope"] = original
     previous = str(old.get("state") or "")

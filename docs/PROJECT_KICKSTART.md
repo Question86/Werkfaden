@@ -2,13 +2,13 @@
 schema = "kairos-context/v1"
 id = "KAIROS_PROJECT_KICKSTART"
 type = "documentation"
-revision = 3
+revision = 4
 state = "active"
 authority = "operating_contract"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_PROJECT_KICKSTART"
-updated_at = "2026-10-30T01:33:38Z"
-capsule = "Authoritative project-initiation procedure: framework search and Human intent first, universal detect/auto intake second, compiler-backed C-family authority where required, then exact Markdown/database baseline and Workshop handoff."
+updated_at = "2026-11-08T00:25:10Z"
+capsule = "Human-reviewed intake and exact source authority hand off to the canonical method and full ordinary metadata-plan/check lifecycle before Apply."
 claim_boundary = "This framework source owns the procedure and rules it states; it does not prove live project state, project outcomes, or facts outside its declared scope."
 entities = ["KAIROS", "KAIROS_PROJECT_KICKSTART"]
 facets = ["kickstart", "intent", "universal-intake", "compiler", "ground-truth"]
@@ -47,6 +47,8 @@ expected = "KAIROS_PROJECT_KICKSTART#s-1-project-intent-precedes-code-discovery"
 required_top_k = 1
 
 [refs]
+loop_index = "[ref:docs/LLM_LOOP_GOVERNANCE_INDEX.md#s-preflight|id:WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX|v:dynamic|rel:requires|tags:loop,preflight|src:framework]"
+method_owner = "[ref:workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md#s-loop|id:KAIROS_HYPOTHESIS_TO_PATCH_LOOP|v:dynamic|rel:requires|tags:method,investigation|src:framework]"
 +++
 # Project kickstart and ground-truth binding
 
@@ -197,9 +199,11 @@ A verified universal intake returns `VERIFIED_PENDING_SEAL` and then enters Work
 
 ```text
 status -> seal
-existing file: checkout -> edit transaction work tree -> metadata review -> prepare -> verify -> apply -> POSTCHECK_VERIFIED
+existing file: checkout -> edit code and affected Markdown -> metadata-plan -> complete audit -> prepare -> metadata-check -> verify -> apply -> POSTCHECK_VERIFIED
 source-set: source-set-checkout -> edit candidate tree -> source-set-prepare -> source-set-verify -> source-set-apply -> POSTCHECK_VERIFIED
 ```
+
+This handoff is subordinate to the central preflight and canonical workspace/docs method named in the typed header references. The recipe does not waive investigation, Guardian, configured JEV or project test obligations. Pure documentation changes retain their native document review without inventing a code change.
 
 After seal, Workshop is the only mutation path for governed source and governed Markdown. Direct
 live edits followed by rediscovery or documentation repair are forbidden.

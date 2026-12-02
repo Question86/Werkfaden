@@ -2,13 +2,13 @@
 schema = "kairos-context/v1"
 id = "KAIROS_OPERATING_MODEL"
 type = "documentation"
-revision = 2
+revision = 3
 state = "active"
 authority = "operating_contract"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_OPERATING_MODEL"
-updated_at = "2026-10-30T01:33:38Z"
-capsule = "Defines the operating model linking Human intent, bounded context acquisition, governed action, same-heartbeat promotion and verification."
+updated_at = "2026-11-08T00:25:10Z"
+capsule = "Navigation to the canonical preflight and workspace/docs investigation method, with explicit current authority, synchronization and post-deployment evidence boundaries."
 claim_boundary = "This framework source owns the procedure and rules it states; it does not prove live project state, project outcomes, or facts outside its declared scope."
 entities = ["KAIROS", "KAIROS_OPERATING_MODEL"]
 facets = ["operating-model", "workflow", "context"]
@@ -27,6 +27,8 @@ expected = "KAIROS_OPERATING_MODEL#s-overview"
 required_top_k = 1
 
 [refs]
+loop_index = "[ref:docs/LLM_LOOP_GOVERNANCE_INDEX.md#s-preflight|id:WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX|v:dynamic|rel:requires|tags:loop,preflight|src:framework]"
+method_owner = "[ref:workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md#s-loop|id:KAIROS_HYPOTHESIS_TO_PATCH_LOOP|v:dynamic|rel:requires|tags:method,investigation|src:framework]"
 +++
 # Operating model
 
@@ -37,20 +39,26 @@ required_top_k = 1
 <a id="s-overview"></a>
 ## Overview
 
-> Capsule: Use the same bounded sequence for every material action:
+> Capsule: Route every material action through the central index and the single current investigation method.
 
-Use the same bounded sequence for every material action:
+This entry is navigation to the existing method, not an alternative abbreviated procedure.
+Resolve paths against the verified framework root. The central preflight and source map is
+[ref:docs/LLM_LOOP_GOVERNANCE_INDEX.md#s-preflight|id:WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX|v:dynamic|rel:requires|tags:loop,preflight|src:framework]. The binding Human-problem-to-fresh-run method is
+[ref:workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md#s-loop|id:KAIROS_HYPOTHESIS_TO_PATCH_LOOP|v:dynamic|rel:requires|tags:method,investigation|src:framework]. Current working rules reside in framework `workspace/docs/`;
+project facts and live identifiers reside in the explicitly bound project workspace.
 
-1. Read the current frontier, operating contract, and loop gate.
-2. Formulate a question that names the decision or dependency to resolve.
-3. Search KAIROS first and follow only the typed references needed for the question.
-4. Inspect an exact source file only under a valid source permit or a declared read-only
-   exception.
-5. Perform one bounded implementation or documentation action.
-6. Record the result in the document type that owns the claim.
-7. Promote and validate it in the same heartbeat; inspect the receipt and health result.
-8. Update criterion coverage and checkpoint state before moving to another action.
+Read those owners before selecting an operation. Frozen personal Memory supplies kickoff
+navigation only; a remembered method, this summary or a Search ranking cannot replace the
+current operating sources. Never infer a requirement, source membership, permission,
+test catalog or successor from a directory name or historical receipt.
 
-When a check refuses, preserve the refusal as evidence and repair the owning source of
-truth. Do not bypass a gate by changing derived state, widening a path, or inventing a
-receipt.
+Use the exact native mutation/recovery route named by the current rules. Source changes and
+affected semantic Markdown form one reviewed, verified package before Apply. Promotion,
+bit-exact synchronization, executed tests, deployment and requirement acceptance have separate
+evidence boundaries. After deployment the required next step is the project-bound complete
+test catalog, factual document update and renewed assessment from fresh evidence; absent
+catalog, authority or transition evidence remains unresolved. Documentation does not install
+a host broker or prove that this successor is technically enforced.
+
+When a check refuses, preserve the refusal and repair its owning source through the supported
+route. Do not widen scope, invent a receipt or hand-edit controlled state.

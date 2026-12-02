@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 import uuid
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -66,6 +69,8 @@ COMMAND_PHASES = {
     "new-decision": "MUTATION",
     "new-research": "MUTATION",
     "close-task": "CLOSURE",
+    "supersede-task": "CLOSURE",
+    "reopen-task": "TASK_FORMULATION",
     "action-permit": "COMMAND_INTAKE",
     "revoke-permit": "COMMAND_INTAKE",
     "recover-action": "RECOVERY",
@@ -122,6 +127,175 @@ POST_CLOSURE_COMMANDS = {"status", "coverage", "health", "backup", "finalize"}
 DERIVED_DOCUMENTS = {
     "ACTIVE.md", "CLOSED.md", "NEURAL_CORTEX.md", "_LOOP_GATE.md", "_SESSION.md"
 }
+
+
+_task_transition = ContextVar("kairos_task_transition", default=None)
+
+
+def _transition_action(connection, action_id):
+    return connection.execute(
+        """SELECT a.command_name,a.status,p.workspace_id,p.scope_json,p.permit_id
+           FROM governed_action_receipts a JOIN action_permits p ON p.permit_id=a.permit_id
+           WHERE a.action_id=? AND p.status='CONSUMED'""", (action_id,),
+    ).fetchone()
+
+
+@contextmanager
+def authorized_task_transition(database, action_id, binding):
+    """Pin these candidate bytes to the native command's existing, consumed permit."""
+    with database.transaction() as connection:
+        action = _transition_action(connection, action_id)
+        if not action or action["status"] != "RUNNING" or action["command_name"] != binding["command"]:
+            raise GovernanceError("task transition requires its running governed command")
+        scope = json.loads(action["scope_json"])
+        if action["workspace_id"] != binding["workspace"] or binding["path"] not in scope["paths"]:
+            raise GovernanceError("task transition is outside the authorized document scope")
+        owner = connection.execute(
+            "SELECT path,workspace_id,revision,content_sha256 FROM artifacts WHERE artifact_id=? AND document_type='task'",
+            (binding["task"],),
+        ).fetchone()
+        if (not owner or owner["path"] != binding["path"] or owner["workspace_id"] != binding["workspace"]
+                or (owner["revision"], owner["content_sha256"]) not in (
+                    (binding["revision"], binding["before"]), (binding["revision"] + 1, binding["candidate"]))):
+            raise GovernanceError("task transition is not bound to the current task revision")
+        if scope.get("task_transition", binding) != binding:
+            raise GovernanceError("task transition permit already binds another revision")
+        scope["task_transition"] = binding
+        connection.execute("UPDATE action_permits SET scope_json=? WHERE permit_id=?",
+                           (json_dumps(scope, pretty=False), action["permit_id"]))
+    token = _task_transition.set((action_id, binding))
+    try:
+        yield
+    finally:
+        _task_transition.reset(token)
+
+
+def last_task_handoff(document):
+    for section in reversed(document.sections):
+        if not re.fullmatch(r"s-task-transition-r[0-9]+", section.section_id):
+            continue
+        match = re.search(r"(?m)^\x60\x60\x60json\n([^\n]+)\n\x60\x60\x60$", section.body)
+        if not match:
+            raise ValueError(f"unreadable task handoff at {section.section_id}")
+        return json.loads(match.group(1))
+    return {}
+
+
+def _rebuild_supersession_proof(workspace, connection, document, event):
+    """Recover an existing revision only from native proof outside the task itself."""
+    meta = document.frontmatter.metadata
+    action = connection.execute(
+        """SELECT p.scope_json FROM governed_action_receipts a JOIN action_permits p ON p.permit_id=a.permit_id
+           WHERE a.command_name='rebuild-derived' AND a.status='RUNNING' AND p.phase='RECOVERY'
+           AND p.status='CONSUMED' AND p.workspace_id=?""", (meta["workspace"],),
+    ).fetchone()
+    if not action or document.relative_path not in json.loads(action["scope_json"])["paths"]:
+        return False
+
+    proof_id = "PR_" + hashlib.sha256((event["event_id"] + "|verified").encode()).hexdigest()[:32]
+    proof = read_json(workspace / ".kairos" / "receipts" / (proof_id + ".json"), default={}) or {}
+    if (proof.get("schema") == "kairos-promotion-receipt/v1" and proof.get("verified") is True
+            and proof.get("receipt_id") == proof_id and proof.get("event_id") == event["event_id"]
+            and proof.get("path") == document.relative_path and proof.get("artifact_id") == meta["id"]
+            and proof.get("revision") == meta["revision"] and proof.get("content_sha256") == document.content_sha256):
+        return True
+
+    from .backup import BACKUP_ID_RE, BackupError, _verified_revision_rows
+    for package in sorted((workspace / "backups").glob("BACKUP_*"), reverse=True):
+        if not BACKUP_ID_RE.fullmatch(package.name):
+            continue
+        try:
+            _, rows = _verified_revision_rows(workspace, package.name, [f"{meta['id']}@{meta['revision']}"])
+        except (BackupError, OSError, ValueError):
+            continue
+        row = rows[0]
+        if (row["path"] == document.relative_path and row["content_sha256"] == document.content_sha256
+                and json.loads(row["metadata_json"]) == meta):
+            return True
+
+    # Loop task snapshots omit superseded revisions. A complete, independently
+    # verified Golden workspace snapshot can attest the actual task source.
+    if (workspace.parent / "GOLDEN_TEMPLATE_MANIFEST.json").is_file():
+        from .golden import verify_golden_template
+        verified = verify_golden_template(workspace)
+        seal = read_json(workspace / ".kairos" / "golden_seal.json")
+        if (verified["verified"] and sha256_bytes((workspace / ".kairos" / "golden_seal.json").read_bytes())
+                == verified["golden_seal_sha256"] and seal["sources"].get(document.relative_path)
+                == sha256_bytes(document.path.read_bytes())):
+            return True
+    raise GovernanceError(
+        f"rebuild of {meta['id']}@{meta['revision']} requires a matching native promotion receipt, "
+        "verified same-workspace backup revision or verified sealed workspace snapshot"
+    )
+
+
+@contextmanager
+def guard_task_promotion(workspace, database, document, event):
+    """Authorize a change across the superseded boundary before promotion can write."""
+    meta = document.frontmatter.metadata
+    if meta["type"] != "task" and not (document.relative_path.startswith("tasks/") or meta["id"].startswith("TASK_")):
+        yield
+        return
+    from .locking import workspace_write_lock
+    with workspace_write_lock(workspace):
+        live_hash = hashlib.sha256(document.path.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
+        if live_hash != document.content_sha256:
+            raise GovernanceError("task bytes changed during promotion")
+        with closing(database.connect(read_only=True)) as connection:
+            before = connection.execute(
+                "SELECT state,revision,content_sha256,document_type,workspace_id,path,metadata_json FROM artifacts WHERE artifact_id=?",
+                (meta["id"],)
+            ).fetchone()
+            if before and before["document_type"] == "task" and "superseded" in (before["state"], meta["state"]):
+                if (meta["type"] != "task" or before["workspace_id"] != meta["workspace"]
+                        or before["path"] != document.relative_path):
+                    raise GovernanceError("cannot change the identity or scope of a supersession revision")
+                if before["state"] == meta["state"] and (
+                    json.loads(before["metadata_json"]).get("refs", {}).get("superseded_by")
+                    != meta.get("refs", {}).get("superseded_by")
+                ):
+                    raise GovernanceError("effective successor changes require a governed transition")
+            was_superseded = before is not None and before["state"] == "superseded"
+            becomes_superseded = meta["type"] == "task" and meta["state"] == "superseded"
+            if document.external_origin and before is None and not document.relative_path.startswith("tasks/"):
+                becomes_superseded = False
+            if was_superseded != becomes_superseded:
+                binding_context = _task_transition.get()
+                allowed = False
+                if before and binding_context:
+                    action_id, binding = binding_context
+                    action = _transition_action(connection, action_id)
+                    expected = "supersede-task" if becomes_superseded else "reopen-task"
+                    allowed = bool(action and action["status"] == "RUNNING" and
+                                   action["command_name"] == expected and
+                                   json.loads(action["scope_json"]).get("task_transition") == binding and
+                                   binding["command"] == expected and binding["workspace"] == meta["workspace"] and
+                                   binding["path"] == document.relative_path and binding["task"] == meta["id"] and
+                                   binding["before"] == before["content_sha256"] and
+                                   binding["revision"] == before["revision"] == meta["revision"] - 1 and
+                                   binding["candidate"] == document.content_sha256)
+                elif before is None:
+                    # Recovery can reproduce an exact previously attested revision.
+                    allowed = _rebuild_supersession_proof(workspace, connection, document, event)
+                if not allowed:
+                    raise GovernanceError("task state transition requires its authorized supersede-task or reopen-task command")
+        yield
+
+
+def task_transition_route(database, receipts):
+    """Return a route only for the exact document attested in this governed heartbeat."""
+    current = _task_transition.get()
+    if current is None:
+        return None
+    action_id, binding = current
+    with closing(database.connect(read_only=True)) as connection:
+        action = _transition_action(connection, action_id)
+    if not action or action["status"] != "RUNNING" or not any(
+        item["artifact_id"] == binding["task"] and item["content_sha256"] == binding["candidate"]
+        for item in receipts
+    ):
+        raise GovernanceError("task routing requires this heartbeat's exact transition promotion")
+    return binding["selection"], binding["select_successor"]
 
 
 def _identifier(prefix: str) -> str:
@@ -334,7 +508,7 @@ def _scope_paths(workspace: Path, command_name: str, arguments: dict[str, Any]) 
         candidates.append(f"{root}/{arguments['id']}.md")
     elif command_name == "new-research" and arguments.get("id"):
         candidates.append(f"research/{arguments['id']}.md")
-    elif command_name == "close-task" and arguments.get("id"):
+    elif command_name in {"close-task", "supersede-task", "reopen-task"} and arguments.get("id"):
         candidates.append(f"tasks/task_{arguments['id']}.md")
     if command_name in {"goal-sync", "new-task", "close-task", "new-loop", "finalize"}:
         candidates.extend(
@@ -593,6 +767,9 @@ def begin_cli_action(
     command_name: str,
     arguments: dict[str, Any],
 ) -> dict[str, Any]:
+    from .golden import verify_declared_framework_authority
+
+    verify_declared_framework_authority(workspace)
     if command_name not in COMMAND_PHASES:
         raise GovernanceError(f"command has no declared KAIROS phase: {command_name}")
     phase = COMMAND_PHASES[command_name]

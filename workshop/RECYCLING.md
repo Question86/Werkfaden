@@ -2,13 +2,13 @@
 schema = "kairos-context/v1"
 id = "KAIROS_TX_RECYCLING"
 type = "documentation"
-revision = 1
+revision = 8
 state = "active"
 authority = "operating_contract"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_TX_RECYCLING"
-updated_at = "2026-10-30T01:33:38Z"
-capsule = "Native transaction recycling, bounded review, archive-before-compaction and safe recovery under the configured runtime policy."
+updated_at = "2026-11-08T05:49:59Z"
+capsule = "Committed history has a bounded native reader and exact note identities; legacy migration and retirement remain gated."
 claim_boundary = "Defines supported recycling procedure and refusal boundaries; live policy, exact source and verified native receipts own actual transaction state, results and retention clearance."
 entities = ["KAIROS", "KAIROS_TX_RECYCLING"]
 facets = ["recycling", "retention", "paged-review", "recovery", "workspace-administration"]
@@ -32,7 +32,18 @@ question = "How does interrupted transaction compaction resume?"
 target = "s-crash-safety"
 
 [refs]
+method = "[ref:docs/LLM_LOOP_GOVERNANCE_INDEX.md#s-retention|id:WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX|v:dynamic|rel:requires|tags:retention,governance|src:framework]"
 workshop = "[ref:docs/WORKSHOP.md#s-overview|id:KAIROS_WORKSHOP|v:dynamic|rel:requires|tags:workshop,authority|src:framework]"
+
+[[answers]]
+intent = "history_information"
+question = "What information must survive retirement of historical Workshop environments?"
+target = "s-documentation-contract"
+
+[[search_contract]]
+query = "What information must survive retirement of historical Workshop environments?"
+expected = "KAIROS_TX_RECYCLING#s-documentation-contract"
+required_top_k = 5
 
 [[search_contract]]
 query = "How do I recycle old Workshop transactions safely?"
@@ -48,6 +59,16 @@ required_top_k = 5
 query = "How does interrupted transaction compaction resume?"
 expected = "KAIROS_TX_RECYCLING#s-crash-safety"
 required_top_k = 5
+[[answers]]
+intent = "storage_sequence"
+question = "In what order are compact history implementation, budget activation and legacy retirement permitted?"
+target = "s-documentation-contract"
+
+[[search_contract]]
+query = "In what order are compact history implementation, budget activation and legacy retirement permitted?"
+expected = "KAIROS_TX_RECYCLING#s-documentation-contract"
+required_top_k = 5
+
 +++
 # Workshop TX recycling and legacy backlog recovery
 
@@ -62,7 +83,7 @@ required_top_k = 5
 - [Still out of scope](#s-still-out-of-scope)
 
 
-Status: opt-in feature. No production workspace is upgraded automatically.
+The current full-vault implementation is opt-in. The Human-required target is compact retrospective information, specified in s-documentation-contract. Existing protected payloads remain intact until the native successor demonstrates that contract; there is no automatic destructive upgrade.
 
 <a id="s-authority-and-trigger"></a>
 ## Authority and trigger
@@ -153,8 +174,7 @@ Verified, never-applied candidates must remain `RETAIN_FOR_REUSE` when
 recycled. A `REJECT_FOR_REUSE` decision means "do not carry this
 approach into new work"; it does NOT erase the historical bytes from the
 vault. The code can be recovered with `tx-rehydrate`, but any reused
-part needs its own fresh validation. There is deliberately no shared
-vault garbage collector in this change.
+part needs its own fresh validation. The current implementation has no shared vault collector. Full historical executability is not a durable retention requirement: native migration must first preserve the information contract below, prove active/recovery/reuse dependencies and commit verified source/SQL retirement. Existing restore commands must reject information-only history as a complete runnable snapshot rather than invent missing bytes.
 
 <a id="s-crash-safety"></a>
 ## Crash safety
@@ -190,6 +210,46 @@ not a deployment authority. A semantic decision in the recycling
 report is evidence-attributed agent judgment, not an independently
 verified correctness theorem. Apply and deployment remain distinct
 events.
+
+The Human clarification replaces indefinite historical executability as the target. This section is the single information-retention owner; do not create a second policy file or copy its method into every transaction. The target constraints below are mandatory implementation/activation acceptance criteria. They do not assert that legacy admission already enforces them or grant historical deletion. Authorized framework repair continues through the existing sealed Workshop policy and bounded native candidate/review/recovery lifecycle; the stricter successor may be activated only after its complete proof, with no disabled gate or manual state adoption.
+
+**Implementation order.** A dependency names the exact evidence needed by the next phase; it does not require a broad criterion to be accepted before implementing the code that criterion needs. Record phase evidence in the existing task/report and native receipts, never in a second status registry. The ordered handoffs are:
+
+| Phase | Required handoff and permitted next work |
+| --- | --- |
+| Definition | Native admission of this information/protection contract and checklist permits bounded accounting implementation. |
+| Accounting | Native admission of the configured-root census and independent admission checks, with exact positive/negative scope evidence and explicit unknowns, permits isolated compact writer/reader and migration-preview implementation. This does not attest complete output closure, calibrated limits or finished storage criteria. |
+| Candidate proof | The exact writer/reader and preview must demonstrate the retained-information checklist, stable references and recovery behavior in isolated candidates. Measure their current/checkpoint/active-TX/output envelope; do not substitute legacy full-history size or a guessed reserve for the intended operational shape. |
+| Calibration and activation | Bind complete configured output scope, stable measured inventories and high/low reserves to the exact verified candidate. Native policy migration and applicable deployment gates own activation. Missing proof refuses activation, without forbidding isolated implementation that produces the missing evidence. |
+| Retirement | Apply the native retirement protocol below to exact eligible payloads after coverage/protection/projection proof and the required authorization. Preview and candidate tests grant no production deletion. Maintenance remains available under the active admission policy. |
+| Acceptance | Only executed installed-epoch accounting, information-completeness, recovery, stress and retained-byte-growth evidence can close the linked broad criteria and storage acceptance task. An earlier handoff never closes them. |
+
+**Durable information.** Every original attempt retains its actual project/goal/task/criterion/loop/TX/event identities (or explicit unresolved original scope), causal parent/successor links, action/state/order, affected paths and change kind, exact before/candidate/applied hashes and sizes, lossless changed byte spans with original coordinates and sufficient context, rationale, review/test inputs and observed outcomes, and resolvable evidence locators. Adds/deletes preserve their required content; binary, Unicode and line-ending changes cannot be reduced to a textual approximation. Hashes, a successful state, a model summary or a diff requiring a deleted base are insufficient. Failed/superseded attempts and corrected reasons remain attributable; no invented ownership or upgraded NOT_RUN/unknown result.
+
+**Operational material.** Keep the verified current live state and at most one verified current recovery checkpoint. The single active Workshop lease may additionally own its exact prepared candidate and necessary crash-recovery preimages/staging until terminal projection and recovery are resolved. An explicitly pending Guardian/review/reuse/dependency obligation protects its exact needed bytes until that obligation is natively discharged; it does not permanently pin every file from an old tree. No timeout or age alone grants deletion. A superseded checkpoint, closed shadow/build/test tree, full historical SQLite/FTS image or rollback environment has no permanent protection merely because an old manifest mentions it.
+
+**Finite budget.** Before admitting growth, bind the current checkpoint's exact measured path/byte inventory, the selected transaction's measured worst-case recovery/staging envelope, explicit temporary-test output bounds and project high/low watermarks. These are finite byte amounts for the exact configured roots, not a count of directories or a percentage guessed from free disk. The low watermark includes current required state and durable compact information; the high watermark adds only the bound active/recovery/output reserve. Unknown/unreadable roots or missing bounds refuse ordinary growth while supported audit, reconciliation and essential recovery remain accessible. The history contract defines the one-checkpoint/one-active-TX bound; the existing storage-accounting task owns byte calibration, native activation and its evidence. It must count both object stores without overlap and separate logical bytes, physical file identity and platform-reported allocation. Until accurate calibration and native admission are installed, an absent legacy budget is an OPEN gate, not evidence of bounded storage.
+
+**Native retirement.** Enumerate every candidate path/object and its actual independent protection root. Treat historical manifests as records, not automatic permanent roots. Under the native writer/retention lock, freeze the exact source inventory and destination history, validate every changed unit and surviving locator, reread the compact payload, project it through the existing transaction Markdown/SQL owner, and commit the hash-bound coverage/retirement receipt before releasing staged payloads or pool capacity. No missing source, dangling reference, unresolved ownership, active lease, unfinished Apply/recovery or unprocessed candidate may be erased. Crash/replay must resume the same idempotent intent; never repeat successful Apply. Shared objects are freed only after exact global live/current/recovery/pending/history reachability proves no surviving consumer needs them. A count, compression result or cleaner working-tree list is not that proof.
+
+The representative acceptance checklist is mandatory before any historical payload retirement:
+
+| Case | Required native evidence |
+| --- | --- |
+| Applied code and semantic Markdown | Exact old/new changed bytes, mapping, reasons and actual postcheck remain readable. |
+| Documentation-only changes | Superseded rules remain inspectable as history without retaining a second current method. |
+| Failed, aborted and superseded candidates | Original attempt/outcome/parent identity survives; reusable pending bytes stay protected. |
+| Add/delete/rename and authority changes | Exact membership/config/header provenance survives; no invented preimage or compiler participation. |
+| Binary, Unicode and LF/CRLF | Lossless content and original byte coordinates; reconstructable changed records with no deleted-base dependency. |
+| Review, tests and dependent references | Exact claim boundary/input/output identities and resolvable evidence; unknown and NOT_RUN stay explicit. |
+| Crash, replay and stale/tampered inventory | Resume without premature deletion, duplicate completion or lost evidence; fail closed on missing coverage. |
+| Repeated tiny edits and mixed legacy history | Measured unique/allocated growth follows retained information, not full environments; protected/unresolved legacy work survives. |
+
+The bounded tx-history-preview <TX-ID> --path <exact-native-unit-path> command measures one materialized changed unit. It compares unique raw/compressed file objects with self-contained file-edge, aligned-page and bounded-resynchronization byte spans, rereads decoded payloads and rejects observed inventory/state drift. Unknown preimages stay unknown. Its span codec retains exact binary bytes, coordinates and bounded edge context; it cannot reconstruct omitted unchanged environments. The diagnostic creates no archive, lease, retirement receipt or replacement-persistence activation. A compact preview is never a complete legacy vault archive, even if a caller forges a complete flag. Per-unit codec proof is not complete provenance, all-unit coverage or migration proof.
+
+Native snapshot information adjuncts use werkfaden-transaction-information/v1 with exact state/inventory identity and bounded self-contained byte-change records. Readback verifies retained objects; committed compaction projects the hash-bound information reference in the existing TX Markdown/SQL lifecycle. Their coverage explicitly states complete_history=false, retirement_authorized=false and legacy_archive_dependent evidence payloads. They may preserve changed-byte information, but cannot replace full evidence readers, current checkpoints or retire legacy objects. Information v2 binds the exact typed proof/owner set from native review, partial review and corrections. A changed-unit binding preserves original hash identity and self-contained change bytes without claiming full historical-file reconstruction or a new execution. Exact observed review/test payloads remain independently readable with their frozen content hashes, using compression only when smaller. Missing pinned bytes and unsupported proof kinds remain unresolved; prose note references are not guessed. The coverage field evidence_scope=state_declared_proofs never establishes complete history or retirement authorization, including for an empty proof set. Existing v1 coverage remains unchanged. Use tx-history-read TX for the projected committed-compaction snapshot. No selector pages its combined unit/evidence index; --path REL selects native changed spans; --evidence LOCATOR --content-sha256 HASH selects a frozen proof. --offset/--limit count the output page_unit (index_rows, spans or bytes); owners use --owners-offset/--owners-limit. The output states its actual verification_scope and snapshot/current state identities. It never labels later native events as already captured or permits history reconstruction as an execution requirement. Compacted atomic-note inventory can use the original review/state/unit identity from this information without complete legacy archives; a corrupt present reference refuses without fallback, while an absent reference retains the exact legacy route. Completion of the integrated writer/history reader, calibration/admission, legacy migration and shared-object collector still requires implementation and executed positive/negative/recovery/end-to-end proof. This policy revision grants none of their deletion receipts and does not relabel an incomplete archive as complete.
+
+The isolated mirror backend current-checkpoint/v1 keeps a single database-checkpoint/current.db and current.json under the native retention lock. Source prevalidation and SQLite-owned destination journaling protect its update; the writer streams the resulting identity into an immutable runtime-sync-mirror/v2 descriptor rather than another historical database CAS object. Readback verifies actual bytes and head, refuses pending recovery, mismatches and superseded identities, and never restores an older database or falls back to legacy objects. Database commit and head publication are separate; an interrupted pair remains refused until a validated native retry. Its history_complete and retirement_authorized flags remain false. The productive default remains legacy-object/v1; unknown modes refuse before writes. A candidate mode is not native policy activation, complete information preservation or permission to delete legacy bytes. The calibration/activation and retirement handoffs above still govern. Active transaction baselines and required crash preimages remain separately protected; they are not made permanent historical environments by this backend.
 
 <a id="s-still-out-of-scope"></a>
 ## Still out of scope

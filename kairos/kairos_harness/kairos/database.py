@@ -612,45 +612,69 @@ class KnowledgeDatabase:
         self.path = path
 
     def connect(self, *, read_only: bool = False) -> sqlite3.Connection:
+        return self._connect(read_only=read_only, configure_journal=True)
+
+    def _connect(self, *, read_only: bool, configure_journal: bool) -> sqlite3.Connection:
         if read_only:
             connection = sqlite3.connect(f"file:{self.path.resolve().as_posix()}?mode=ro", uri=True)
         else:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             connection = sqlite3.connect(self.path)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys=ON")
-        connection.execute("PRAGMA busy_timeout=5000")
-        connection.execute("PRAGMA trusted_schema=OFF")
-        # Keep transient SQLite B-trees inside the governed connection.  Promotion
-        # must not depend on a host TEMP directory or its ACLs, and there is no
-        # file-backed fallback for this invariant.
-        connection.execute("PRAGMA temp_store=MEMORY")
-        if not read_only:
-            connection.execute("PRAGMA journal_mode=WAL")
-            connection.execute("PRAGMA synchronous=NORMAL")
-            connection.execute("PRAGMA wal_autocheckpoint=1000")
-            connection.execute("PRAGMA journal_size_limit=16777216")
-        else:
-            connection.execute("PRAGMA query_only=ON")
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute("PRAGMA busy_timeout=5000")
+            connection.execute("PRAGMA trusted_schema=OFF")
+            # Every connection keeps transient B-trees in memory. Initialization
+            # must additionally preserve the existing persistent journal mode:
+            # an eventual schema refusal or rollback must not switch it to WAL.
+            connection.execute("PRAGMA temp_store=MEMORY")
+            if read_only:
+                connection.execute("PRAGMA query_only=ON")
+            elif configure_journal:
+                connection.execute("PRAGMA journal_mode=WAL")
+                connection.execute("PRAGMA synchronous=NORMAL")
+                connection.execute("PRAGMA wal_autocheckpoint=1000")
+                connection.execute("PRAGMA journal_size_limit=16777216")
+        except BaseException:
+            connection.close()
+            raise
         return connection
 
     def initialize(self) -> None:
         if sqlite3.sqlite_version_info < (3, 32, 0):
             raise DatabaseError("bounded planner maintenance requires SQLite 3.32 or newer")
-        connection = self.connect()
+        connection = self._connect(read_only=False, configure_journal=False)
         try:
-            connection.executescript(SCHEMA_SQL)
-            row = connection.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
-            # The graph layer is purely additive: every table it introduces is created by
-            # CREATE TABLE IF NOT EXISTS above, so an earlier database is carried forward
-            # without a data migration. Only an unknown version fails closed.
+            # Serialize inspection with construction; another writer cannot
+            # replace the marker after compatibility has been checked.
+            connection.execute("BEGIN IMMEDIATE")
+            has_meta = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_meta'"
+            ).fetchone()
+            row = (connection.execute(
+                "SELECT value FROM schema_meta WHERE key='schema_version'"
+            ).fetchone() if has_meta else None)
             if row and row["value"] not in COMPATIBLE_SCHEMA_VERSIONS:
                 raise DatabaseError(
                     f"database schema is {row['value']!r}; expected one of "
                     f"{sorted(COMPATIBLE_SCHEMA_VERSIONS)}"
                 )
+            # executescript implicitly commits a pending transaction. Execute
+            # complete statements individually so late DDL, marker and planner
+            # failures all roll back the same SQLite transaction.
+            statement = ""
+            for line in SCHEMA_SQL.splitlines(keepends=True):
+                statement += line
+                if sqlite3.complete_statement(statement):
+                    connection.execute(statement)
+                    statement = ""
+            if statement.strip():
+                raise DatabaseError("incomplete schema SQL statement")
             connection.execute(
-                "INSERT OR REPLACE INTO schema_meta(key,value) VALUES('schema_version',?)",
+                "INSERT INTO schema_meta(key,value) VALUES('schema_version',?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value "
+                "WHERE schema_meta.value!=excluded.value",
                 (DATABASE_SCHEMA_VERSION,),
             )
             # This short-lived connection needs version-appropriate all-table
@@ -658,6 +682,9 @@ class KnowledgeDatabase:
             # leave its pending schema-version replacement committed.
             _maintain_planner_statistics(connection)
             connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
         finally:
             connection.close()
 

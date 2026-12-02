@@ -407,6 +407,38 @@ This fixture tests explicit indexed Markdown additions.
             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
 
+    def test_builder_rejects_late_non_gold_shadowing_without_replacing_outputs(self) -> None:
+        # This source is promoted after AGENTS. Its valid exact handle outranks
+        # the earlier document only when the complete corpus is searched.
+        path = self.add_valid_document()
+        path.write_text(path.read_text(encoding="utf-8").replace(
+            "What synthetic document tests exact plan additions?",
+            "How must an agent operate KAIROS?"), encoding="utf-8")
+        package = self.candidate / "kairos/kairos_harness/kairos"
+        before = {name: (package / name).read_bytes()
+                  for name in ("framework.db", "framework_manifest.json")}
+        from kairos.golden import _framework_source_entries
+        sources = {entry["path"]: (self.candidate / entry["path"]).read_bytes()
+                   for entry in _framework_source_entries(self.candidate)
+                   if entry["path"] not in ("kairos/kairos_harness/kairos/framework.db",
+                                            "kairos/kairos_harness/kairos/framework_manifest.json")}
+        for external_outputs in (False, True):
+            with self.subTest(external_outputs=external_outputs):
+                output = self.parent / "previous.db" if external_outputs else package / "framework.db"
+                manifest = self.parent / "previous.json" if external_outputs else package / "framework_manifest.json"
+                if external_outputs:
+                    output.write_bytes(before["framework.db"])
+                    manifest.write_bytes(before["framework_manifest.json"])
+                result = self.build_candidate("--output", str(output), "--manifest", str(manifest))
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("framework declared search contract failed in AGENTS.md", result.stdout)
+                self.assertIn("KAIROS_FRAMEWORK_RULES#s-overview", result.stdout)
+                self.assertIn("KAIROS_DOCUMENT_PLAN_FIXTURE#s-overview", result.stdout)
+                self.assertEqual(output.read_bytes(), before["framework.db"])
+                self.assertEqual(manifest.read_bytes(), before["framework_manifest.json"])
+                self.assertEqual(before, {name: (package / name).read_bytes() for name in before})
+                self.assertEqual(sources, {name: (self.candidate / name).read_bytes() for name in sources})
+
     def test_lf_and_crlf_have_distinct_raw_identity_and_equal_sql_identity(self) -> None:
         from kairos.framework import framework_database_content_sha256
         path = self.add_valid_document()
@@ -453,6 +485,15 @@ This fixture tests explicit indexed Markdown additions.
         from kairos.framework import framework_markdown_coverage_sha256
         package = self.candidate / "kairos/kairos_harness/kairos"
         manifest = json.loads((package / "framework_manifest.json").read_text(encoding="utf-8"))
+        # A genuine v2 bundle binds identical raw source and projected text.
+        # Current v3 also admits CRLF sources with distinct canonical hashes.
+        for row in manifest["documents"]:
+            path = self.candidate / row["path"]
+            path.write_bytes(path.read_text(encoding="utf-8").encode("utf-8"))
+        result = self.build_candidate()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        manifest = json.loads((package / "framework_manifest.json").read_text(encoding="utf-8"))
+        self.assertTrue(all(row["sha256"] == row["content_sha256"] for row in manifest["documents"]))
         manifest["schema"] = "kairos-framework-index/v2"
         for row in [*manifest["documents"], *manifest["markdown_coverage"]]:
             row.pop("content_sha256", None)
@@ -467,6 +508,24 @@ This fixture tests explicit indexed Markdown additions.
         old_path.write_bytes(json.dumps(manifest).encode("utf-8"))
         with self.assertRaises(RuntimeError):
             verify_framework_bundle(source_root=self.candidate, manifest_path=old_path)
+
+    def test_v2_relabel_rejects_raw_and_canonical_content_mismatch(self) -> None:
+        from kairos.framework import framework_markdown_coverage_sha256
+        self.add_valid_document(newline="\r\n")
+        result = self.build_candidate()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        package = self.candidate / "kairos/kairos_harness/kairos"
+        manifest = json.loads((package / "framework_manifest.json").read_text(encoding="utf-8"))
+        row = next(row for row in manifest["documents"] if row["path"] == "docs/PLAN_FIXTURE.md")
+        self.assertNotEqual(row["sha256"], row["content_sha256"])
+        manifest["schema"] = "kairos-framework-index/v2"
+        for row in [*manifest["documents"], *manifest["markdown_coverage"]]:
+            row.pop("content_sha256", None)
+        manifest["markdown_coverage_sha256"] = framework_markdown_coverage_sha256(manifest["markdown_coverage"])
+        forged = self.parent / "relabeled-v2.json"
+        forged.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "artifact inventory"):
+            verify_framework_bundle(source_root=self.candidate, manifest_path=forged)
 
     def test_failed_staged_native_verification_preserves_previous_outputs(self) -> None:
         package = self.candidate / "kairos/kairos_harness/kairos"
@@ -665,6 +724,33 @@ class FrameworkDocumentTransactionTests(unittest.TestCase):
         self.engine.metadata_check(tx)
         self.engine.verify(tx)
         return result
+
+    def test_native_prepare_rejects_failed_declared_contract_before_live_mutation(self):
+        from types import SimpleNamespace
+        from runtime_sync_workshop.util import WorkshopError
+        result = self.checkout()
+        work = Path(result["work_directory"])
+        path = FrameworkDocumentPlanTests.add_valid_document(
+            SimpleNamespace(candidate=work / "framework"))
+        path.write_text(path.read_text(encoding="utf-8").replace(
+            "What synthetic document tests exact plan additions?",
+            "How must an agent operate KAIROS?"), encoding="utf-8")
+        self.review(result)
+        before = {path.relative_to(self.project).as_posix(): path.read_bytes()
+                  for path in self.project.rglob("*") if path.is_file()}
+        with self.assertRaises(WorkshopError) as caught:
+            self.engine.prepare(result["transaction_id"])
+        self.assertEqual(caught.exception.code, "FRAMEWORK_PROJECTION_FAILED")
+        self.assertIn("framework declared search contract failed in AGENTS.md",
+                      json.dumps(caught.exception.details))
+        self.assertEqual(before, {path.relative_to(self.project).as_posix(): path.read_bytes()
+                                  for path in self.project.rglob("*") if path.is_file()})
+        self.assertEqual(self.config.read_bytes(), self.original_config)
+        self.assertEqual(self.engine.seal_path.read_bytes(), self.original_seal)
+        _, state = self.engine._load_transaction(result["transaction_id"])
+        self.assertNotIn(state["state"], ("PREPARED", "SHADOW_VERIFIED", "APPLYING", "POSTCHECK_VERIFIED"))
+        self.assertTrue(self.engine.lease_path.exists())
+        self.engine.abort(result["transaction_id"])
 
     def test_native_admission_replaces_deletes_projects_and_preserves_namespace(self):
         import sqlite3
@@ -1001,7 +1087,9 @@ class FrameworkBootstrapTests(unittest.TestCase):
         package = workshop_source / 'runtime_sync_workshop'
         modules = [path.relative_to(package).as_posix() for path in package.rglob('*.py')]
         verify_tool_inventory(list(sub.choices), modules)
-        self.assertEqual(len(sub.choices), 75)
+        self.assertEqual(len(sub.choices), 77)
+        self.assertIn('tx-history-preview', sub.choices)
+        self.assertIn('tx-history-read', sub.choices)
         self.assertIn('framework-documents-plan', sub.choices)
         self.assertIn('framework-documents-checkout', sub.choices)
         self.assertEqual(len(modules), 42)
@@ -1022,7 +1110,7 @@ class FrameworkBootstrapTests(unittest.TestCase):
         sub = next(action for action in parser._actions if isinstance(action, argparse._SubParsersAction))
         commands = list(sub.choices)
         verify_context_tool_inventory(commands)
-        self.assertEqual(len(commands), 37)
+        self.assertEqual(len(commands), 39)
         for altered in (commands[1:], commands + [commands[0]], commands + ['unclassified']):
             with self.subTest(altered=altered), self.assertRaisesRegex(ValueError, 'Harness parser'):
                 verify_context_tool_inventory(altered)
@@ -1076,6 +1164,75 @@ class FrameworkBootstrapTests(unittest.TestCase):
         # the relevant declared answer, the same router does not win this test.
         unbound_score, _ = _score_row(router, frame, 0, {}, {}, set())
         self.assertLess(unbound_score, rule_score)
+
+    def test_german_start_setup_intent_is_bounded_and_topic_independent(self) -> None:
+        for question in (
+            "Wie starte ich einen Export?", "Wie beginne ich eine Untersuchung?",
+            "Wie richte ich einen Bericht ein?", "Wie startet man einen Test?",
+            "Wie beginnt man eine Migration?", "Wie richtet man ein Archiv ein?",
+            "WIE   STARTE ICH einen Ablauf?",
+        ):
+            with self.subTest(question=question):
+                self.assertIn("procedure", compile_query(question).intents)
+        for question in (
+            "Die Notiz beschreibt, wie Startetiketten aussehen.",
+            "Wie startet manuell eine Maschine im Bericht?",
+            "Did deployment A happen before deployment B?",
+            "What authority approves deletion?",
+            "Why is the framework called Werkfaden?",
+        ):
+            with self.subTest(question=question):
+                self.assertNotIn("procedure", compile_query(question).intents)
+        frame = compile_query("Wie starte ich TASK_0042 after REPORT_0007?")
+        self.assertEqual(frame.exact_identifiers, ("TASK_0042", "REPORT_0007"))
+        self.assertIn("chronology", frame.intents)
+
+    def test_project_kickoff_intent_requires_an_explicit_project_start_question(self) -> None:
+        for question in (
+            "How do I start a new project for a simulation?",
+            "How can I set up a new project outside this directory?",
+            "Wie starte ich ein neues Projekt zur Datenprüfung?",
+            "Wie richtet man ein neues Projekt außerhalb dieses Ordners ein?",
+        ):
+            with self.subTest(question=question):
+                self.assertIn("project_kickoff", compile_query(question).intents)
+        for question in (
+            "Wie starte ich einen Export?", "Wie beginnt man eine Migration?",
+            "What happened before the new project?", "History of a new project",
+            "Why is the framework called Werkfaden?",
+        ):
+            with self.subTest(question=question):
+                self.assertNotIn("project_kickoff", compile_query(question).intents)
+
+    def test_german_project_start_paraphrases_reach_real_entry_without_exact_handles(self) -> None:
+        from kairos.framework import search_framework
+        questions = (
+            "Wie starte ich ein neues Projekt mit Werkfaden?",
+            "Wie beginne ich ein neues Projekt mit Werkfaden?",
+            "Wie richte ich ein neues Projekt mit Werkfaden ein?",
+            "Wie startet man ein neues Projekt mit Werkfaden?",
+            "Wie beginnt man ein neues Projekt mit Werkfaden?",
+            "Wie richtet man ein neues Projekt mit Werkfaden ein?",
+            "Wie starte ich ein neues Projekt mit KAIROS?",
+            "Wie beginne ich ein neues Projekt?",
+        )
+        for question in questions:
+            with self.subTest(question=question):
+                result = search_framework(question)
+                self.assertIn("procedure", result["query_frame"]["intents"])
+                self.assertIn("project_kickoff", result["query_frame"]["intents"])
+                self.assertEqual((result["primary"]["artifact_id"], result["primary"]["section_id"]),
+                                 ("KAIROS_README", "s-start-a-real-project"))
+                self.assertFalse(any("exact_answer_question" in reason for reason in result["primary"]["reasons"]))
+        for question, artifact, section in (
+            ("Why is the framework called Werkfaden?", "KAIROS_BRAND_IDENTITY", "s-identity"),
+            ("What did the historical alpha releases claim?", "KAIROS_ARCHIVED_RELEASE_HISTORY", "s-release-claims"),
+            ("How do I start a real project with KAIROS?", "KAIROS_README", "s-start-a-real-project"),
+        ):
+            with self.subTest(control=question):
+                result = search_framework(question)
+                self.assertEqual((result["primary"]["artifact_id"], result["primary"]["section_id"]),
+                                 (artifact, section))
 
     def test_tool_router_held_out_situations_reach_framework_sections(self) -> None:
         # These are neither declared answer strings nor builder gold queries.
@@ -1274,6 +1431,27 @@ class FrameworkBootstrapTests(unittest.TestCase):
                 generated_manifest["database_content_sha256"],
                 framework_database_content_sha256(output),
             )
+            from kairos.frontmatter import split_frontmatter
+            from kairos.framework import tool_catalog_definitions
+            expected = []
+            for entry in generated_manifest["documents"]:
+                metadata = split_frontmatter((ROOT / entry["path"]).read_text(encoding="utf-8")).metadata
+                expected.extend((entry["path"], metadata["id"], c["query"], c["expected"],
+                                 int(c.get("required_top_k", 10)))
+                                for c in metadata.get("search_contract", []))
+            for artifact_id, relative, renderer, _ in tool_catalog_definitions():
+                metadata = split_frontmatter(renderer("KAIROS_FRAMEWORK")).metadata
+                expected.extend((relative, artifact_id, c["query"], c["expected"],
+                                 int(c.get("required_top_k", 10)))
+                                for c in metadata.get("search_contract", []))
+            results = generated_manifest["declared_search_contracts"]
+            self.assertEqual(expected, [(r["path"], r["artifact_id"], r["query"], r["expected"],
+                                         r["required_top_k"]) for r in results])
+            for result in results:
+                self.assertIn(result["expected"], result["actual"])
+                self.assertLessEqual(len(result["actual"]), result["required_top_k"])
+            self.assertEqual(len(generated_manifest["gold_queries"]), 15)
+
 
 
 if __name__ == '__main__':

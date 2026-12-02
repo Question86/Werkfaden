@@ -592,25 +592,34 @@ def inspect(engine: Any, transaction_id: str, *, chunk_index: int | None = None,
             "instructions": "Fill the concrete planned/attempted approaches and outcome rationale. For each changed file choose a disposition, explain why, and cite an existing TX: or KAIROS: evidence path. Neither the TX status nor an LLM assertion alone proves usefulness."}
 
 
-def _evidence_exists(engine: Any, root: Path, locator: str) -> bool:
+def _evidence_path(engine: Any, root: Path, locator: str) -> Path | None:
     if not isinstance(locator, str) or ":" not in locator or len(locator) > 500:
-        return False
+        return None
     scope, rel = locator.split(":", 1)
     p = Path(rel.split("#", 1)[0].replace("\\", "/"))
     if p.is_absolute() or p.drive or ".." in p.parts or not rel or not p.parts:
-        return False
+        return None
     base = root if scope == "TX" else engine.config.kairos_workspace if scope == "KAIROS" else None
     if base is None:
-        return False
+        return None
     full = base / p
     reject_link_components(full, label="recycling evidence")
     try:
-        if not full.is_file() or not full.resolve().is_relative_to(base.resolve()):
-            return False
-        return True
+        if not full.resolve().is_relative_to(base.resolve()):
+            return None
+        if full.is_file():
+            return full
+        if full.exists() or scope != "TX":
+            return None
+        from .tx_retention import archived_evidence
+        return archived_evidence(engine, root.name, p.as_posix())
     except (OSError, ValueError):
-        return False
+        return None
 
+
+
+def _evidence_exists(engine: Any, root: Path, locator: str) -> bool:
+    return _evidence_path(engine, root, locator) is not None
 
 def _ordinary_postcheck_proven(engine: Any, state: dict[str, Any]) -> bool:
     """Recognize only an ordinary TX with an exact, committed native postcheck."""
@@ -711,9 +720,9 @@ def _verify_analysis(engine: Any, root: Path, state: dict[str, Any],
                                 "unknown-baseline bytes require retention until recovered or superseded with proof")
         for locator in refs:
             if locator not in evidence_cache:
-                scope, relative = locator.split(":", 1)
-                evidence_path = ((root if scope == "TX" else engine.config.kairos_workspace)
-                                 / relative.split("#", 1)[0].replace("\\", "/"))
+                evidence_path = _evidence_path(engine, root, locator)
+                if evidence_path is None:
+                    raise WorkshopError("TX_RECYCLING_EVIDENCE_INVALID", "evidence disappeared during review")
                 evidence_cache[locator] = {
                     "locator": locator,
                     "content_sha256": _sha_file(evidence_path),
@@ -1236,3 +1245,145 @@ def drain(engine: Any, *, max_items: int = 100) -> dict[str, Any]:
             "cursor": str(cursor_path) if last_examined is not None else None,
             "recovered_interrupted_compactions": interrupted,
             "next_action": "NORMAL_WORK_ALLOWED" if not after["required"] else "TX_RECYCLING_REQUIRED"}
+
+
+CORRECTION_REQUEST_SCHEMA = "werkfaden-tx-review-correction-request/v1"
+
+
+def validate_correction_request(request: Any, transaction_id: str) -> str:
+    """A bounded reason-only request cannot carry permissions or source identity."""
+    keys = {"schema", "transaction_id", "inventory_sha256", "base_analysis_sha256",
+            "previous_head_sha256", "rationale", "rows"}
+    if (not isinstance(request, dict) or set(request) != keys
+            or request["schema"] != CORRECTION_REQUEST_SCHEMA
+            or request["transaction_id"] != transaction_id):
+        raise WorkshopError("TX_CORRECTION_REQUEST_INVALID", "invalid correction request identity or fields")
+    if any(not isinstance(request[k], str) or not re.fullmatch(r"[0-9a-f]{64}", request[k])
+           for k in ("inventory_sha256", "base_analysis_sha256", "previous_head_sha256")):
+        raise WorkshopError("TX_CORRECTION_REQUEST_INVALID", "invalid correction request digest")
+    _note(request["rationale"], "correction rationale", minimum=30, maximum=2000)
+    rows = request["rows"]
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 512:
+        raise WorkshopError("TX_CORRECTION_REQUEST_INVALID", "one correction packet requires 1-512 rows")
+    seen = set()
+    for row in rows:
+        if (not isinstance(row, dict) or set(row) != {"unit_id", "expected_reason_sha256", "reason", "evidence_refs"}
+                or not isinstance(row["unit_id"], str) or not re.fullmatch(r"FILE_CHANGE_[0-9A-F]{32}", row["unit_id"])
+                or row["unit_id"] in seen or not isinstance(row["expected_reason_sha256"], str)
+                or not re.fullmatch(r"[0-9a-f]{64}", row["expected_reason_sha256"])):
+            raise WorkshopError("TX_CORRECTION_REQUEST_INVALID", "invalid or repeated correction row")
+        seen.add(row["unit_id"])
+        _note(row["reason"], "corrected reason", minimum=30, maximum=2000)
+        refs = row["evidence_refs"]
+        if (not isinstance(refs, list) or not 1 <= len(refs) <= 8
+                or any(not isinstance(ref, str) or not 1 <= len(ref) <= 500 for ref in refs)
+                or len(set(refs)) != len(refs)):
+            raise WorkshopError("TX_CORRECTION_REQUEST_INVALID", "invalid correction evidence references")
+    return sha256_bytes(_canonical(request))
+
+
+def prepare_correction(engine: Any, state: dict[str, Any], request: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Verify original evidence and freeze a reason correction before material save."""
+    from .tx_lifecycle import assert_no_event_intents
+    from .tx_documents import (_sync_scope, load_scope_transition, _validate_historical_owner, assert_projected)
+    engine._import_kairos()
+    from kairos.transaction_document import (apply_reason_corrections, validate_review_correction,
+        render_review_correction, review_correction_bytes, document_path, render_transaction_document)
+    from kairos.frontmatter import split_frontmatter
+    from kairos.workspace import load_config
+    from kairos.constants import MAX_DOCUMENT_BYTES
+    transaction_id = state["transaction_id"]
+    request_sha = validate_correction_request(request, transaction_id)
+    root = engine._transaction_path(transaction_id)
+    review = state.get("recycling") or {}
+    if (state.get("state") not in TERMINAL or review.get("status") != "REVIEWED"
+            or review.get("inventory_sha256") != request["inventory_sha256"]
+            or review.get("analysis_sha256") != request["base_analysis_sha256"]):
+        raise WorkshopError("TX_CORRECTION_BASE_INVALID", "corrections require the exact completed terminal review")
+    records = state.get("recycling_corrections") or []
+    effective, head = apply_reason_corrections(review["decisions"], records, transaction_id=transaction_id,
+        inventory_sha256=review["inventory_sha256"], base_analysis_sha256=review["analysis_sha256"])
+    matches = [item for item in records if item["packet"]["request_sha256"] == request_sha]
+    if matches:
+        if len(matches) != 1:
+            raise WorkshopError("TX_CORRECTION_RECEIPT_INVALID", "correction request is not unique")
+        return matches[0], True
+    assert_no_event_intents(engine, transaction_id)
+    assert_projected(engine, transaction_id)
+    try:
+        manifest = inventory(engine, transaction_id, persist=False)
+    except WorkshopError as exc:
+        if exc.code != "TX_RECYCLING_WORK_MISSING":
+            raise
+        manifest = engine._archived_note_inventory(transaction_id)
+    else:
+        assert_reviewed(engine, transaction_id)
+    if manifest["inventory_sha256"] != request["inventory_sha256"] or head != request["previous_head_sha256"]:
+        raise WorkshopError("TX_CORRECTION_STALE", "correction inventory or previous reason head changed")
+    by_id = {item["unit_id"]: item for item in manifest["units"]}
+    effective_by_id = {item["unit_id"]: item for item in effective}
+    rows = []
+    for change in request["rows"]:
+        uid = change["unit_id"]
+        atom, current = by_id.get(uid), effective_by_id.get(uid)
+        if (atom is None or current is None
+                or any(atom.get(k) != current.get(k) for k in ("path", "baseline_sha256", "candidate_sha256"))
+                or sha256_bytes(current["reason"].encode("utf-8")) != change["expected_reason_sha256"]):
+            raise WorkshopError("TX_CORRECTION_STALE", "exact file identity or expected old reason differs")
+        proofs = []
+        for locator in change["evidence_refs"]:
+            path = _evidence_path(engine, root, locator)
+            if path is None:
+                raise WorkshopError("TX_CORRECTION_EVIDENCE_INVALID", "correction evidence must exist within TX or KAIROS")
+            proofs.append({"locator": locator, "content_sha256": _sha_file(path),
+                           "verification_kind": "EXISTENCE_AND_HASH_ONLY"})
+        rows.append({**{k: atom.get(k) for k in ("unit_id", "path", "baseline_sha256", "candidate_sha256")},
+                     "expected_reason_sha256": change["expected_reason_sha256"], "reason": change["reason"],
+                     "evidence_refs": change["evidence_refs"], "evidence_proofs": proofs})
+    workspace = engine.config.kairos_workspace
+    workspace_id = str(load_config(workspace)["workspace_id"])
+    old = split_frontmatter((workspace / document_path(transaction_id)).read_text(encoding="utf-8")).metadata
+    goal, milestone, task, loop = _sync_scope(workspace, old, state, expected_workspace_id=workspace_id,
+        history_control=load_scope_transition(engine, state))
+    subject = dict(zip(("goal_id", "milestone_id", "task_id", "loop"), (goal, milestone, task, loop)))
+    governance, _ = engine._import_kairos()
+    active = governance.runtime_scope(workspace)
+    author = {key: active.get(key) for key in ("goal_id", "milestone_id", "task_id")}
+    sources = _validate_historical_owner(engine, author)
+    task_metadata = split_frontmatter(sources[0]["raw_utf8"]).metadata
+    author.update(workspace_id=workspace_id, loop=task_metadata.get("loop"))
+    packet = {"schema": "werkfaden-tx-review-correction/v1", "transaction_id": transaction_id,
+        "inventory_sha256": review["inventory_sha256"], "base_analysis_sha256": review["analysis_sha256"],
+        "previous_head_sha256": head, "request_sha256": request_sha, "created_at": utc_now(),
+        "author_scope": author, "subject_scope": {"workspace_id": workspace_id, **subject},
+        "rationale": request["rationale"], "rows": rows}
+    receipt_path = root / "review-corrections" / (request_sha + ".json")
+    reject_link_components(receipt_path, label="immutable correction receipt")
+    if receipt_path.exists():
+        raw = receipt_path.read_bytes()
+        cached = json.loads(raw)
+        if (receipt_path.stat().st_nlink != 1 or raw != review_correction_bytes(cached)
+                or {k: v for k, v in cached.items() if k != "created_at"} != {k: v for k, v in packet.items() if k != "created_at"}):
+            raise WorkshopError("TX_CORRECTION_RECEIPT_INVALID", "immutable correction receipt differs from the verified request")
+        packet = cached
+    try:
+        digest = validate_review_correction(packet)
+        text = render_review_correction(packet)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise WorkshopError("TX_CORRECTION_REQUEST_INVALID", "verified correction packet violates its source contract") from exc
+    if len(text.encode("utf-8")) > MAX_DOCUMENT_BYTES:
+        raise WorkshopError("TX_CORRECTION_BYTE_BUDGET", "reduce the bounded correction packet; document byte budget exceeded")
+    record = {"packet": packet, "receipt_sha256": digest, "document_sha256": sha256_bytes(text.encode("utf-8"))}
+    apply_reason_corrections(review["decisions"], [*records, record], transaction_id=transaction_id,
+        inventory_sha256=review["inventory_sha256"], base_analysis_sha256=review["analysis_sha256"])
+    parent = render_transaction_document(transaction={**state, "recycling_corrections": [*records, record]},
+        workspace_id=workspace_id, goal_id=goal, milestone_id=milestone, task_id=task, loop=loop,
+        revision=int(old["revision"]) + 1)
+    if len(parent.encode("utf-8")) > MAX_DOCUMENT_BYTES:
+        raise WorkshopError("TX_CORRECTION_BYTE_BUDGET", "parent correction index exceeds unchanged document byte budget")
+    receipt_path.parent.mkdir(parents=True, exist_ok=True)
+    reject_link_components(receipt_path, label="immutable correction receipt")
+    if not receipt_path.exists():
+        with receipt_path.open("xb") as stream:
+            stream.write(review_correction_bytes(packet))
+    return record, False

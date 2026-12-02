@@ -29,6 +29,9 @@ class ProjectKickoffTests(WorkspaceTestCase):
             (self.workspace / "goals" / "GOAL_KAIROS_001.json").read_text(encoding="utf-8")
         )
         criteria = [item["id"] for item in goal["milestones"][0]["criteria"]]
+        from kairos.goals import criterion_contract_sha256
+        bindings = [{"criterion_id": criterion, "contract_sha256": criterion_contract_sha256(goal, criterion),
+                     "evidence_section": "s-evidence"} for criterion in criteria]
         report_path = self.workspace / "reports" / "report_TASK_0001_L001_V02.md"
         atomic_write_text(
             report_path,
@@ -43,6 +46,7 @@ class ProjectKickoffTests(WorkspaceTestCase):
                 task_path="tasks/task_TASK_0001.md",
                 loop=1,
                 state="success",
+                criterion_acceptance=bindings,
                 outcome="The isolated starter verification completed before finalization.",
                 evidence="Heartbeat, retrieval, code-navigation, and fail-closed finalization checks passed.",
             ),

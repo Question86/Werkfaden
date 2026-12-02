@@ -2,13 +2,13 @@
 schema = "kairos-context/v1"
 id = "KAIROS_SEARCH_INDEX"
 type = "documentation"
-revision = 2
+revision = 3
 state = "active"
 authority = "operating_contract"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_SEARCH_INDEX"
-updated_at = "2026-10-30T01:33:38Z"
-capsule = "Index of KAIROS retrieval surfaces and the question shapes appropriate for section search, graph search and bounded source inspection."
+updated_at = "2026-11-07T23:46:36Z"
+capsule = "Index of KAIROS retrieval surfaces and the question shapes appropriate for section search, graph search and bounded source inspection; exact source inspection has hash-bound complete-line pagination."
 claim_boundary = "This framework source owns the procedure and rules it states; it does not prove live project state, project outcomes, or facts outside its declared scope."
 entities = ["KAIROS", "KAIROS_SEARCH_INDEX"]
 facets = ["search", "graph", "source-search", "routing"]
@@ -31,24 +31,25 @@ intent = "source_search"
 question = "How do I reach actual source code through KAIROS?"
 target = "s-reaching-actual-source"
 
+[refs]
+loop_preflight = "[ref:docs/LLM_LOOP_GOVERNANCE_INDEX.md#s-preflight|id:WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX|v:dynamic|rel:requires|tags:retrieval,authority|src:framework]"
+
 [[search_contract]]
 query = "How do I ask KAIROS for context?"
 expected = "KAIROS_SEARCH_INDEX#s-choosing-a-door"
 required_top_k = 1
-
-[refs]
 +++
 # Retrieval index — every way to ask KAIROS something
 
 ## CONTEXT INDEX
 
-- [Overview](#s-overview)
-- [Choosing a door](#s-choosing-a-door)
-- [kairos search <query>](#s-kairos-search-query)
-- [kairos graph](#s-kairos-graph)
-- [Reaching actual source](#s-reaching-actual-source)
-- [Picking the right surface for a counting question](#s-picking-the-right-surface-for-a-counting-question)
-- [Related](#s-related)
+- [`s-overview`](#s-overview) — One table per surface: the command, what it returns, and the question it is the right
+- [`s-choosing-a-door`](#s-choosing-a-door) — Index of KAIROS retrieval surfaces and the question shapes appropriate for section search, graph search and bounded source inspection.
+- [`s-kairos-search-query`](#s-kairos-search-query) — Full-text over promoted sections, plus a graph route when the query names identities the
+- [`s-kairos-graph`](#s-kairos-graph) — Exact lookups against the four graph tables. All identity matching is exact — see
+- [`s-reaching-actual-source`](#s-reaching-actual-source) — Three steps, and the order is enforced.
+- [`s-picking-the-right-surface-for-a-counting-question`](#s-picking-the-right-surface-for-a-counting-question) — Search cannot count; it returns sections. These are the four that can:
+- [`s-related`](#s-related) — OPERATIONS.md — the surrounding session flow: entry, freshness, heartbeat, closure
 
 <a id="s-overview"></a>
 ## Overview
@@ -206,6 +207,14 @@ whatever tool you use for the filesystem.
 the section vocabulary, so a semantic pattern like `root cause|resolution` matches the
 header's own `facets` and `question` fields before it reaches the prose. Pattern on
 words that only occur in the body.
+
+Native full-line inspection keeps the existing limits: at most200 fragments per response, each at most500 Unicode characters. Matching lines longer than500 characters are delivered in successive fragments with zero-based column_start/column_end, line_characters and line_sha256. Character ranges are not raw-byte offsets. file_snapshot records each raw source SHA256, size and mtime; scope_sha256 binds those identities and the exact paths/patterns. Source identity is checked before and after the permitted read, including same-size/same-mtime drift.
+
+truncated reports an actual remaining fragment, rather than merely a full200-row page. When next_offset is not null, obtain another fresh source-permit with --offset <next_offset> --expected-scope-sha256 <previous-scope-sha256>, then consume it with source-search. A normal continuation needs a fresh Search routing receipt; narrow exceptions retain their existing restrictions and are not Guardian proof. A changed source or scope requires restarting at offset0; never concatenate pages from different hashes. Replay, missing continuation identity, invalid offsets and out-of-range pages are refused. Legacy permits lacking raw source hashes require fresh issuance; no coarse-snapshot adoption occurs.
+
+For an explicitly required full-document read use an exact file and pattern ^ so blank lines are represented. Continue through every returned page, verify contiguous line/column coverage and the unchanged source identity, and count the document as completely read only after next_offset=null. A nonmatching line is outside a selective regex result; that result is not a full-file read. UTF-8 decoding and split-line representation do not reproduce newline/container bytes; the raw-file SHA256 owns byte identity. Neither complete reading nor a stable hash proves semantic truth.
+
+CLI JSON output escapes Unicode losslessly, so a legacy Windows console encoding cannot lose the source response after its one-use permit has been consumed.
 
 <a id="s-picking-the-right-surface-for-a-counting-question"></a>
 ## Picking the right surface for a counting question

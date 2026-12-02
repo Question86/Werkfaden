@@ -2,13 +2,13 @@
 schema = "kairos-context/v1"
 id = "KAIROS_WORKSHOP_README"
 type = "documentation"
-revision = 4
+revision = 5
 state = "active"
 authority = "operating_contract"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_WORKSHOP_README"
-updated_at = "2026-10-30T01:33:38Z"
-capsule = "Runtime Sync Workshop entry surface for synchronized code and Markdown changes with mandatory metadata aftercheck before ordinary patch application."
+updated_at = "2026-11-08T00:25:10Z"
+capsule = "Workshop entry and operations retain metadata/Guardian gates and accurately route the opt-in ordinary JEV candidate check, unsupported routes and canonical investigation method."
 claim_boundary = "This framework source owns the procedure and rules it states; it does not prove live project state, project outcomes, or facts outside its declared scope."
 entities = ["KAIROS", "KAIROS_WORKSHOP_README"]
 facets = ["ai-review", "guardian", "workshop", "entry"]
@@ -32,12 +32,14 @@ expected = "KAIROS_WORKSHOP_README#s-overview"
 required_top_k = 1
 
 [refs]
+loop_index = "[ref:docs/LLM_LOOP_GOVERNANCE_INDEX.md#s-preflight|id:WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX|v:dynamic|rel:requires|tags:loop,preflight|src:framework]"
+method_owner = "[ref:workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md#s-loop|id:KAIROS_HYPOTHESIS_TO_PATCH_LOOP|v:dynamic|rel:requires|tags:method,investigation|src:framework]"
 +++
 # Runtime Sync Workshop
 
 ## CONTEXT INDEX
 
-- `s-standalone-ai-review` â€” Standalone JEV submission, combined Guardian/metadata checks and missing AI enforcement.
+- `s-standalone-ai-review` â€” Conditional ordinary JEV admission, combined Guardian/metadata checks and unsupported routes.
 
 - [`s-overview`](#s-overview) â€” This package is a project-neutral, fail-closed synchronizer for a configured source tree,
 - [Overview](#s-overview)
@@ -83,8 +85,8 @@ adapter under the generic parity extension boundary.
 <a id="s-standalone-ai-review"></a>
 ## Standalone AI review and combined branch
 
-> Capsule: The standalone JEV port submits actual changed code but does not authorize or gate Workshop Apply.
+> Capsule: Ordinary Apply conditionally checks a bound JEV workflow; standalone review alone grants no mutation authority.
 
-The publication combines Guardian v2 with the metadata-aware Workshop core. Existing deterministic gates retain their own scope. Optional JEV submission, separate evidence-sufficiency questions and reconsideration tools live under `review/`; see [the operating instructions](../review/README.md) and [the comparison](../review/COMPARISON.md). No supported Apply path consumes a JEV approval. A metadata reviewer field or Guardian receipt is not evidence of an AI call.
+The publication combines Guardian v2 with the metadata-aware Workshop core. Existing deterministic gates retain their own scope. Optional JEV submission, separate evidence-sufficiency questions and reconsideration tools live under `review/`; see [the operating instructions](../review/README.md) and [the comparison](../review/COMPARISON.md). Ordinary `WorkshopEngine.apply` consumes a candidate-bound workflow only when the project explicitly binds `jev_apply_required=true`. The local receipt is unsigned and is not deployment or provider-authenticated evidence. Auxiliary, authority, bootstrap and source-set Apply still require separate integration; see [the exact candidate policy](../review/JEV_APPLY_POLICY.md#s-correct-usage). A metadata reviewer field or Guardian receipt is not evidence of an AI call.
 
 When Guardian is required, normal-transaction context documents remain unsupported and fail closed; separately proven auxiliary scope is required. Without Guardian enforcement, the existing context-document transaction path retains its metadata checks.

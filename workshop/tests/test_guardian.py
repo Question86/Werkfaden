@@ -30,8 +30,46 @@ class GuardianV2CoreTests(unittest.TestCase):
     for step,rid,graph in [('FALSIFIER_1','SRR_1',False),('FALSIFIER_2','SRR_2',True),('MAP','SRR_M',True)]:
       t=g.enter_state(gid,step=step,memory_selectors=['MEM.LOOP'],package_sha256=pkg)['state_ticket_id']; self.bind_srr(g,gid,t,step,rid,graph=graph); g.advance(gid,step=step,summary='bounded verified evidence',state_ticket_id=t,evidence_refs=[rid],package_sha256=pkg,sources=sources if step=='MAP' else [])
     t=g.enter_state(gid,step='COUNTERPROBE',memory_selectors=['MEM.LOOP'],package_sha256=pkg)['state_ticket_id']; self.bind_srr(g,gid,t,'COUNTERPROBE','SRR_N',status='NO_MATCH'); g.advance(gid,step='COUNTERPROBE',summary='no competing owner',state_ticket_id=t,evidence_refs=['SRR_N'],package_sha256=pkg)
-    t=g.enter_state(gid,step='EXACT_SOURCE',memory_selectors=['MEM.LOOP'],package_sha256=pkg)['state_ticket_id']; bind={'guardian_id':gid,'state_ticket_id':t,'step':'EXACT_SOURCE'}; permit={'root_relative':os.path.relpath(g.codebase_root,g.kairos_workspace).replace(chr(92),'/'),'paths':sources,'file_snapshot':[{'path':name,'size':(g.codebase_root/name).stat().st_size,'mtime_ns':(g.codebase_root/name).stat().st_mtime_ns} for name in sources],'permit_id':'SIP_1','routing_receipt_id':'SRR_M','purpose':'implementation_verification','scope_sha256':'f'*64,'guardian':bind}; sir={'scope_sha256':'f'*64,'inspection_id':'SIR_1','permit_id':'SIP_1','task_id':'T','criterion_id':'C','status':'VERIFIED','scope_stable':True,'truncated':False,'exception':None,'paths':sources,'matches':[{'path':name,'line':1,'patterns':['fixture']} for name in sources],'match_count':len(sources),'guardian':bind}; c=sqlite3.connect(g.kairos_database); c.execute('INSERT INTO source_inspection_permits VALUES(?,?,?,?,?)',('SIP_1','SRR_M','implementation_verification','f'*64,json.dumps(permit))); c.execute('INSERT INTO source_inspection_receipts VALUES(?,?,?,?,?,?,?,?)',('SIR_1','SIP_1','T','C','VERIFIED',len(sources),json.dumps(sir),'2999-01-01T00:00:01Z')); c.commit(); c.close(); g.advance(gid,step='EXACT_SOURCE',summary='exact source verified',state_ticket_id=t,evidence_refs=['SIR_1'],package_sha256=pkg)
+    t=g.enter_state(gid,step='EXACT_SOURCE',memory_selectors=['MEM.LOOP'],package_sha256=pkg)['state_ticket_id']; bind={'guardian_id':gid,'state_ticket_id':t,'step':'EXACT_SOURCE'}; permit={'root_relative':os.path.relpath(g.codebase_root,g.kairos_workspace).replace(chr(92),'/'),'paths':sources,'file_snapshot':[{'path':name,'size':(g.codebase_root/name).stat().st_size,'mtime_ns':(g.codebase_root/name).stat().st_mtime_ns,'sha256':hashlib.sha256((g.codebase_root/name).read_bytes()).hexdigest()} for name in sources],'permit_id':'SIP_1','routing_receipt_id':'SRR_M','purpose':'implementation_verification','scope_sha256':'f'*64,'guardian':bind}; sir={'scope_sha256':'f'*64,'inspection_id':'SIR_1','permit_id':'SIP_1','task_id':'T','criterion_id':'C','status':'VERIFIED','scope_stable':True,'truncated':False,'exception':None,'paths':sources,'matches':[{'path':name,'line':1,'patterns':['fixture']} for name in sources],'match_count':len(sources),'guardian':bind}; c=sqlite3.connect(g.kairos_database); c.execute('INSERT INTO source_inspection_permits VALUES(?,?,?,?,?)',('SIP_1','SRR_M','implementation_verification','f'*64,json.dumps(permit))); c.execute('INSERT INTO source_inspection_receipts VALUES(?,?,?,?,?,?,?,?)',('SIR_1','SIP_1','T','C','VERIFIED',len(sources),json.dumps(sir),'2999-01-01T00:00:01Z')); c.commit(); c.close(); g.advance(gid,step='EXACT_SOURCE',summary='exact source verified',state_ticket_id=t,evidence_refs=['SIR_1'],package_sha256=pkg)
     proof=json.dumps({'observation':'bad output','violated_invariant':'contract rule','causal_owner':'a and b','scope_reason':'mapped owners','general_fix_reason':'general mechanism'}); self.enter_step(g,gid,pkg,'PROVE',proof,sources=sources); return gid
+  def test_source_facts_refuse_content_drift_with_unchanged_size_and_time(self):
+    # Fact-normalizer boundary test only: these component inputs are not native
+    # routing receipts and do not grant a Guardian state transition or PROVE.
+    with tempfile.TemporaryDirectory() as d:
+      g,_,_=self.fixture(Path(d))
+      path=g.codebase_root/'runtime/a.cpp'; raw=path.read_bytes(); stat=path.stat()
+      binding={'guardian_id':'COMPONENT','state_ticket_id':'COMPONENT','step':'EXACT_SOURCE'}
+      origin={'root_relative':os.path.relpath(g.codebase_root,g.kairos_workspace).replace(chr(92),'/'),
+              'paths':['runtime/a.cpp'],'guardian':binding,
+              'file_snapshot':[{'path':'runtime/a.cpp','size':stat.st_size,'mtime_ns':stat.st_mtime_ns,
+                                'sha256':hashlib.sha256(raw).hexdigest()}]}
+      permit={'receipt_json':json.dumps(origin),'scope_sha256':'f'*64}
+      receipt={'guardian':binding,'scope_sha256':'f'*64}
+      args=({},permit,receipt,['runtime/a.cpp'],[{'path':'runtime/a.cpp','line':1,'patterns':['return']}])
+      facts=g._source_receipt_facts(*args,positive=True)[2]
+      self.assertEqual(facts[0]['sha256'],hashlib.sha256(raw).hexdigest())
+      changed=raw.replace(b'return 1',b'return 2'); self.assertNotEqual(raw,changed)
+      path.write_bytes(changed); os.utime(path,ns=(stat.st_atime_ns,stat.st_mtime_ns))
+      self.assertEqual(path.stat().st_size,stat.st_size)
+      self.assertEqual(path.stat().st_mtime_ns,stat.st_mtime_ns)
+      for positive in (True,False):
+        with self.subTest(positive=positive):
+          with self.assertRaises(WorkshopError) as caught:
+            g._source_receipt_facts(*args[:4],args[4] if positive else [],positive=positive)
+          self.assertEqual(caught.exception.code,'GUARDIAN_SOURCE_SNAPSHOT_CHANGED')
+      path.write_bytes(raw); os.utime(path,ns=(stat.st_atime_ns,stat.st_mtime_ns))
+      for bad in (None,'', '0'*63, 'G'*64, 123):
+        with self.subTest(snapshot_sha256=bad):
+          origin['file_snapshot'][0]['sha256']=bad
+          permit['receipt_json']=json.dumps(origin)
+          with self.assertRaises(WorkshopError) as caught:
+            g._source_receipt_facts(*args,positive=True)
+          self.assertEqual(caught.exception.code,'GUARDIAN_SOURCE_SNAPSHOT_UNBOUND')
+      origin['file_snapshot'][0].pop('sha256'); permit['receipt_json']=json.dumps(origin)
+      with self.assertRaises(WorkshopError) as caught:
+        g._source_receipt_facts(*args,positive=True)
+      self.assertEqual(caught.exception.code,'GUARDIAN_SOURCE_SNAPSHOT_UNBOUND')
+
   def test_guard_enter_required(self):
     with tempfile.TemporaryDirectory() as d:
       g,m,_=self.fixture(Path(d)); gid=g.start(problem='Human observed a stable mismatch.',memory_file=m,memory_selectors=['MEM.LOOP'],package_sha256='a'*64)['guardian_id']; hyp=json.dumps({'observation':'bad output','invariant':'rule','suspected_mechanism':'owner','expected_owner':'module','refutation':'absent'})

@@ -3,6 +3,7 @@ from __future__ import annotations
 from ._core_contract import EngineCoreContract
 
 import json
+import hashlib
 import os
 import sys
 from collections import Counter
@@ -23,6 +24,7 @@ from .util import (
     canonical_json,
     package_hash,
     read_json,
+    reject_link_components,
     sha256_bytes,
     sqlite_snapshot,
     utc_now,
@@ -111,6 +113,108 @@ class StateCore(EngineCoreContract):
         return digest
 
     def _mirror(self, manifest: dict[str, Any], *, documents: Iterable[str] = ()) -> dict[str, Any]:
+        mode = self.config.raw.get("mirror_database_mode", "legacy-object/v1")
+        if mode not in ("legacy-object/v1", "current-checkpoint/v1"):
+            raise WorkshopError("MIRROR_DATABASE_MODE_INVALID", "unknown database retention mode")
+        if mode == "current-checkpoint/v1":
+            from .tx_retention import _retention_lock
+            with _retention_lock(self):
+                self._assert_checkpoint_package(manifest)
+                return self._mirror_snapshot(manifest, documents=documents, database_mode=mode)
+        return self._mirror_snapshot(manifest, documents=documents, database_mode=mode)
+
+    def _assert_checkpoint_package(self, manifest: dict[str, Any]) -> None:
+        current = build_corpus_manifest(self.config)
+        if not current["verified"] or current["package_sha256"] != manifest["package_sha256"]:
+            raise WorkshopError("DATABASE_CHECKPOINT_PACKAGE_DRIFT", "checkpoint requires the current verified corpus package")
+
+    def _checkpoint_paths(self) -> tuple[Path, Path]:
+        root = self.config.state_directory / "database-checkpoint"
+        database, head = root / "current.db", root / "current.json"
+        for path in (root, database, head, *(Path(str(database) + s) for s in ("-journal", "-wal", "-shm"))):
+            reject_link_components(path, label="current database checkpoint")
+        return database, head
+
+    @staticmethod
+    def _checkpoint_identity(path: Path) -> tuple[str, int]:
+        before = path.stat()
+        digest, size = hashlib.sha256(), 0
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(65536), b""):
+                digest.update(chunk)
+                size += len(chunk)
+        after = path.stat()
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) or size != after.st_size:
+            raise WorkshopError("DATABASE_CHECKPOINT_CHANGED", "checkpoint changed during identity verification")
+        return digest.hexdigest(), size
+
+    def _write_database_checkpoint(self, manifest: dict[str, Any]) -> dict[str, Any]:
+        database, head = self._checkpoint_paths()
+        # SQLite owns the in-place destination transaction and crash journal.
+        # Do not manufacture another full CAS object or unlink its journal.
+        sqlite_snapshot(self.config.kairos_database, database, validate_source=True)
+        self._assert_checkpoint_package(manifest)
+        digest, size = self._checkpoint_identity(database)
+        descriptor = {
+            "schema": "runtime-sync-database-checkpoint/v1",
+            "path": "database-checkpoint/current.db",
+            "sha256": digest,
+            "bytes": size,
+            "package_sha256": manifest["package_sha256"],
+            "role": "CURRENT_AT_WRITE",
+            "history_complete": False,
+            "retirement_authorized": False,
+        }
+        # The database transaction and metadata publication are separate commits.
+        # A crash between them is refused by readback; a validated native retry
+        # republishes a matching head. Never adopt mismatching bytes on read.
+        atomic_write_json(head, descriptor)
+        return descriptor
+
+    def _read_database_checkpoint(self, mirror: dict[str, Any]) -> Path:
+        """Verify a current-only identity; never reconstruct or restore history."""
+        from .tx_retention import _retention_lock
+        with _retention_lock(self):
+            descriptor = mirror.get("database_checkpoint")
+            if (mirror.get("schema") != "runtime-sync-mirror/v2" or not isinstance(descriptor, dict)
+                    or not isinstance(mirror.get("objects"), dict)
+                    or "database:kairos.db" in mirror.get("objects", {})):
+                raise WorkshopError("DATABASE_CHECKPOINT_MANIFEST_INVALID", "a checkpoint mirror is required")
+            expected = {
+                "schema": "runtime-sync-database-checkpoint/v1", "path": "database-checkpoint/current.db",
+                "sha256": descriptor.get("sha256"), "bytes": descriptor.get("bytes"),
+                "package_sha256": mirror.get("package_sha256"), "role": "CURRENT_AT_WRITE",
+                "history_complete": False, "retirement_authorized": False,
+            }
+            digest = descriptor.get("sha256")
+            if (descriptor != expected or type(descriptor.get("bytes")) is not int or descriptor["bytes"] <= 0
+                    or not isinstance(digest, str) or len(digest) != 64
+                    or any(c not in "0123456789abcdef" for c in digest)
+                    or package_hash({k: mirror[k] for k in ("package_sha256", "objects", "database_checkpoint")}) != mirror.get("mirror_sha256")):
+                raise WorkshopError("DATABASE_CHECKPOINT_MANIFEST_INVALID", "checkpoint descriptor/hash is invalid")
+            database, head = self._checkpoint_paths()
+            try:
+                for suffix in ("-journal", "-wal", "-shm"):
+                    sidecar = Path(str(database) + suffix)
+                    if sidecar.exists() and sidecar.stat().st_size:
+                        raise WorkshopError("DATABASE_CHECKPOINT_RECOVERY_PENDING", "SQLite checkpoint recovery must finish before readback")
+                current = read_json(head)
+                actual_digest, actual_size = self._checkpoint_identity(database)
+                current_package = current.get("package_sha256")
+                if (not isinstance(current_package, str) or len(current_package) != 64
+                        or any(c not in "0123456789abcdef" for c in current_package)):
+                    raise WorkshopError("DATABASE_CHECKPOINT_MISMATCH", "checkpoint package identity is invalid")
+                current_expected = {**expected, "sha256": actual_digest, "bytes": actual_size,
+                                    "package_sha256": current_package}
+                if current != current_expected:
+                    raise WorkshopError("DATABASE_CHECKPOINT_MISMATCH", "checkpoint bytes and published head disagree")
+            except (OSError, ValueError, TypeError, AttributeError) as exc:
+                raise WorkshopError("DATABASE_CHECKPOINT_MISMATCH", "checkpoint/head is unavailable or invalid") from exc
+            if current != descriptor:
+                raise WorkshopError("DATABASE_CHECKPOINT_SUPERSEDED", "this mirror describes a superseded current checkpoint, not retained historical database bytes")
+            return database
+
+    def _mirror_snapshot(self, manifest: dict[str, Any], *, documents: Iterable[str], database_mode: str) -> dict[str, Any]:
         objects: dict[str, str] = {}
         for relative in documents:
             objects[f"context:{relative}"] = self._store_object(
@@ -151,27 +255,35 @@ class StateCore(EngineCoreContract):
                 if sha256_bytes(raw) != row["sha256"]:
                     raise WorkshopError("FRAMEWORK_MIRROR_DRIFT", "framework bytes changed before exact mirror capture")
                 objects[f"framework:{relative}"] = self._store_object(raw)
-        snapshot = self.config.state_directory / f".snapshot-{manifest['package_sha256'][:16]}-{os.getpid()}.db"
-        snapshot.unlink(missing_ok=True)
-        try:
-            sqlite_snapshot(self.config.kairos_database, snapshot)
-            objects["database:kairos.db"] = self._store_object(snapshot.read_bytes())
-        finally:
+        checkpoint = None
+        if database_mode == "current-checkpoint/v1":
+            checkpoint = self._write_database_checkpoint(manifest)
+        else:
+            snapshot = self.config.state_directory / f".snapshot-{manifest['package_sha256'][:16]}-{os.getpid()}.db"
             snapshot.unlink(missing_ok=True)
+            try:
+                sqlite_snapshot(self.config.kairos_database, snapshot)
+                objects["database:kairos.db"] = self._store_object(snapshot.read_bytes())
+            finally:
+                snapshot.unlink(missing_ok=True)
         mirror = {
-            "schema": "runtime-sync-mirror/v1",
+            "schema": "runtime-sync-mirror/v2" if checkpoint else "runtime-sync-mirror/v1",
             "created_at": utc_now(),
             "package_sha256": manifest["package_sha256"],
             "objects": dict(sorted(objects.items())),
         }
-        mirror["mirror_sha256"] = package_hash({"package_sha256": mirror["package_sha256"], "objects": mirror["objects"]})
+        identity = {"package_sha256": mirror["package_sha256"], "objects": mirror["objects"]}
+        if checkpoint is not None:
+            mirror["database_checkpoint"] = checkpoint
+            identity["database_checkpoint"] = checkpoint
+        mirror["mirror_sha256"] = package_hash(identity)
         # Context-only transactions can leave the source corpus hash unchanged.
         # Name snapshots by their complete object set so earlier recovery points
-        # remain immutable, including their Markdown and database snapshot.
+        # remain immutable. V2 pins database identity, not historical DB storage.
         destination = self.config.state_directory / "mirrors" / f"{mirror['mirror_sha256']}.json"
         if destination.is_file():
             previous = read_json(destination)
-            if previous.get("objects") != mirror["objects"] or previous.get("package_sha256") != mirror["package_sha256"]:
+            if any(previous.get(k) != mirror.get(k) for k in ("schema", "objects", "package_sha256", "database_checkpoint")):
                 raise WorkshopError("MIRROR_STORE_CORRUPT", "content-addressed mirror does not match its object set")
         else:
             atomic_write_json(destination, mirror)

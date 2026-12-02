@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +18,7 @@ from .constants import (
     MAX_TOTAL_GOAL_BYTES,
 )
 from .database import KnowledgeDatabase
+from .frontmatter import validate_criterion_acceptance
 from .util import atomic_write_json, json_dumps, read_json, utc_now, workspace_relative
 
 
@@ -302,9 +304,86 @@ def _sync_goal_payload(connection: Any, payload: dict[str, Any], now: str) -> di
     return {"goal_id": payload["id"], "milestones": milestone_count, "criteria": criterion_count}
 
 
+def criterion_contract_sha256(payload: dict[str, Any], criterion_id: str) -> str:
+    """Bind the complete semantic goal contract; lifecycle closure is not a new requirement."""
+    validate_goal(payload)
+    normalized = json.loads(json.dumps(payload, allow_nan=False))
+    normalized.pop("state", None)
+    found = False
+    for milestone in normalized["milestones"]:
+        milestone.pop("state", None)
+        for criterion in milestone["criteria"]:
+            criterion.pop("state", None)
+            found = found or criterion["id"] == criterion_id
+    if not found:
+        raise GoalError(f"criterion is absent from the current goal contract: {criterion_id}")
+    raw = json.dumps({"schema": "kairos-criterion-contract/v1", "criterion_id": criterion_id,
+                      "goal_contract": normalized}, ensure_ascii=False, sort_keys=True,
+                     separators=(",", ":"), allow_nan=False).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def project_goal_coverage(connection: Any, metadata: dict[str, Any], now: str) -> int:
+    """Reconcile one artifact through the same owner used by promotion and goal sync."""
+    validate_criterion_acceptance(metadata)
+    bindings = {row["criterion_id"]: row for row in metadata.get("criterion_acceptance", [])}
+    expected = []
+    for criterion_id in metadata.get("criteria", []):
+        owner = connection.execute(
+            "SELECT m.goal_id,c.milestone_id,g.metadata_json FROM criteria c "
+            "JOIN milestones m ON m.milestone_id=c.milestone_id "
+            "JOIN goals g ON g.goal_id=m.goal_id WHERE c.criterion_id=?", (criterion_id,),
+        ).fetchone()
+        if not owner or metadata.get("goal") != owner["goal_id"] or metadata.get("milestone") != owner["milestone_id"]:
+            raise GoalError(f"artifact criterion scope does not match current authority: {criterion_id}")
+        current = criterion_contract_sha256(json.loads(owner["metadata_json"]), criterion_id)
+        binding = bindings.get(criterion_id)
+        section = binding["evidence_section"] if binding else metadata["answers"][0]["target"]
+        status = "REFERENCED"
+        if metadata.get("type") == "report" and metadata.get("state") == "success":
+            status = "UNBOUND" if binding is None else "CURRENT" if binding["contract_sha256"] == current else "STALE"
+        if binding and not connection.execute(
+            "SELECT 1 FROM sections WHERE artifact_id=? AND section_id=?", (metadata["id"], section),
+        ).fetchone():
+            raise GoalError(f"criterion acceptance section is absent: {metadata['id']}#{section}")
+        accepted = status == "CURRENT"
+        note = json_dumps({"schema": "kairos-criterion-acceptance/v1", "status": status,
+                           "contract_sha256": binding["contract_sha256"] if binding else None,
+                           "current_contract_sha256": current, "summary": metadata["capsule"]}, pretty=False)
+        expected.append((criterion_id, section, "evidenced" if accepted else "referenced", 1.0 if accepted else 0.5, note))
+    existing = [tuple(row) for row in connection.execute(
+        "SELECT criterion_id,section_id,coverage_state,confidence,evidence_note FROM goal_coverage WHERE artifact_id=?",
+        (metadata["id"],),
+    )]
+    if sorted(existing) == sorted(expected):
+        return 0
+    connection.execute("DELETE FROM goal_coverage WHERE artifact_id=?", (metadata["id"],))
+    connection.executemany(
+        "INSERT INTO goal_coverage(criterion_id,artifact_id,section_id,coverage_state,confidence,evidence_note,updated_at) "
+        "VALUES(?,?,?,?,?,?,?)",
+        [(criterion, metadata["id"], section, state, confidence, note, now)
+         for criterion, section, state, confidence, note in expected],
+    )
+    return 1
+
+
+def _reconcile_goal_coverage(connection: Any, now: str) -> None:
+    # Receipts for unchanged documents remain immutable. Migrate/recheck their
+    # derived coverage here even when promotion correctly returns its old receipt.
+    for row in connection.execute(
+        "SELECT a.metadata_json FROM artifacts a WHERE "
+        "json_array_length(a.metadata_json,'$.criteria')>0 OR EXISTS "
+        "(SELECT 1 FROM goal_coverage gc WHERE gc.artifact_id=a.artifact_id) ORDER BY a.artifact_id"
+    ).fetchall():
+        project_goal_coverage(connection, json.loads(row["metadata_json"]), now)
+
+
 def sync_goal_payload(database: KnowledgeDatabase, payload: dict[str, Any]) -> dict[str, int | str]:
     with database.transaction() as connection:
-        return _sync_goal_payload(connection, payload, utc_now())
+        now = utc_now()
+        result = _sync_goal_payload(connection, payload, now)
+        _reconcile_goal_coverage(connection, now)
+        return result
 
 
 def sync_goal_files(workspace: Path, database: KnowledgeDatabase) -> list[dict[str, int | str]]:
@@ -329,7 +408,9 @@ def sync_goal_files(workspace: Path, database: KnowledgeDatabase) -> list[dict[s
         payloads.append(payload)
     now = utc_now()
     with database.transaction() as connection:
-        return [_sync_goal_payload(connection, payload, now) for payload in payloads]
+        results = [_sync_goal_payload(connection, payload, now) for payload in payloads]
+        _reconcile_goal_coverage(connection, now)
+        return results
 
 
 def coverage_report(database: KnowledgeDatabase) -> list[dict[str, Any]]:
@@ -344,6 +425,7 @@ def coverage_report(database: KnowledgeDatabase) -> list[dict[str, Any]]:
                 c.description,
                 c.state AS declared_state,
                 c.required_artifact_types_json,
+                g.metadata_json AS goal_metadata_json,
                 count(gc.artifact_id) AS evidence_count,
                 max(CASE WHEN gc.coverage_state='evidenced' THEN 1 ELSE 0 END) AS evidenced,
                 group_concat(DISTINCT a.document_type) AS present_artifact_types_csv
@@ -360,6 +442,7 @@ def coverage_report(database: KnowledgeDatabase) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         for row in rows:
             result = dict(row)
+            contract = criterion_contract_sha256(json.loads(result.pop("goal_metadata_json")), result["criterion_id"])
             required = json.loads(result.pop("required_artifact_types_json"))
             present_csv = result.pop("present_artifact_types_csv") or ""
             present = sorted(value for value in present_csv.split(",") if value)
@@ -367,6 +450,33 @@ def coverage_report(database: KnowledgeDatabase) -> list[dict[str, Any]]:
             result["required_artifact_types"] = required
             result["present_artifact_types"] = present
             result["missing_artifact_types"] = missing_types
+            valid, unbound, stale = 0, 0, 0
+            for evidence in connection.execute(
+                "SELECT gc.section_id,gc.coverage_state,a.metadata_json,a.document_type,a.state,"
+                "s.section_id AS existing_evidence_section "
+                "FROM goal_coverage gc JOIN artifacts a ON a.artifact_id=gc.artifact_id "
+                "LEFT JOIN sections s ON s.artifact_id=gc.artifact_id AND s.section_id=gc.section_id "
+                "WHERE gc.criterion_id=?", (result["criterion_id"],),
+            ):
+                if evidence["document_type"] != "report" or evidence["state"] != "success":
+                    continue
+                metadata = json.loads(evidence["metadata_json"])
+                validate_criterion_acceptance(metadata)
+                binding = next((b for b in metadata.get("criterion_acceptance", [])
+                                if b["criterion_id"] == result["criterion_id"]), None)
+                if binding is None:
+                    unbound += 1
+                elif binding["contract_sha256"] != contract:
+                    stale += 1
+                elif (evidence["coverage_state"] == "evidenced"
+                      and evidence["section_id"] == binding["evidence_section"]
+                      and evidence["existing_evidence_section"] is not None):
+                    valid += 1
+            result["evidenced"] = int(valid > 0)
+            result["current_contract_sha256"] = contract
+            result["accepted_report_count"] = valid
+            result["unbound_success_report_count"] = unbound
+            result["stale_acceptance_count"] = stale
             result["requirements_met"] = bool(result["evidenced"]) and not missing_types
             results.append(result)
         return results

@@ -16,6 +16,7 @@ if str(HARNESS) not in sys.path:
     sys.path.insert(0, str(HARNESS))
 
 from kairos.database import KnowledgeDatabase  # noqa: E402
+from kairos.frontmatter import split_frontmatter  # noqa: E402
 from kairos.framework import (  # noqa: E402
     FRAMEWORK_DATABASE_NAME,
     framework_markdown_inventory,
@@ -197,6 +198,36 @@ def canonicalize_database(path: Path) -> None:
             sibling.unlink()
 
 
+def verify_declared_contracts(database: KnowledgeDatabase, documents: list[Path],
+                              workspace: Path) -> list[dict]:
+    """Check every admitted document against the complete, actually ranked corpus."""
+    verified = []
+    for path in documents:
+        metadata = split_frontmatter(path.read_text(encoding="utf-8")).metadata
+        relative = path.relative_to(workspace).as_posix()
+        for contract in metadata.get("search_contract", []):
+            required_top_k = int(contract.get("required_top_k", 10))
+            result = search_database(database, contract["query"], limit=max(5, required_top_k),
+                                     mode="breadth", max_hops=2)
+            actual = [item["artifact_id"] + "#" + item["section_id"]
+                      for item in result["results"][:required_top_k]]
+            if contract["expected"] not in actual:
+                raise SystemExit(
+                    f"framework declared search contract failed in {relative}: "
+                    f"{contract['query']!r}; expected {contract['expected']!r} "
+                    f"in top {required_top_k}, got {actual}"
+                )
+            verified.append({
+                "path": relative,
+                "artifact_id": metadata["id"],
+                "query": contract["query"],
+                "expected": contract["expected"],
+                "required_top_k": required_top_k,
+                "actual": actual,
+            })
+    return verified
+
+
 def build_once(output: Path) -> dict:
     coverage = framework_markdown_inventory(ROOT)
     with tempfile.TemporaryDirectory(prefix="kairos-framework-index-") as temp:
@@ -230,6 +261,8 @@ def build_once(output: Path) -> dict:
                 "primary": (result.get("primary") or {}).get("artifact_id", "") + "#" + (result.get("primary") or {}).get("section_id", ""),
             })
 
+        declared_contracts = verify_declared_contracts(database, documents, workspace)
+
         canonicalize_database(database_path)
         output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(database_path, output)
@@ -259,6 +292,7 @@ def build_once(output: Path) -> dict:
                                 for source in source_paths()],
         } for artifact_id, relative, renderer, source_paths in tool_catalog_definitions()],
         "gold_queries": gold_results,
+        "declared_search_contracts": declared_contracts,
         "build_epoch": BUILD_EPOCH,
         "derived": True,
         "authority_note": "Framework Markdown owns claims; this database is a hash-verified read-only retrieval projection.",
@@ -344,6 +378,7 @@ def main() -> int:
         "database_content_sha256": manifest["database_content_sha256"],
         "document_count": manifest["document_count"],
         "gold_queries": len(manifest["gold_queries"]),
+        "declared_search_contracts": len(manifest["declared_search_contracts"]),
         "determinism_checked": bool(args.verify_determinism),
         "content_compared_with": str(compared_database) if compared_database else None,
     }, indent=2))

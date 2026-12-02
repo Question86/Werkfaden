@@ -2,13 +2,13 @@
 schema = "kairos-context/v1"
 id = "KAIROS_OPERATIONS"
 type = "documentation"
-revision = 2
+revision = 7
 state = "active"
 authority = "operating_contract"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_OPERATIONS"
-updated_at = "2026-10-30T01:33:38Z"
-capsule = "Detailed command-level operations for session entry, search, permits, heartbeat, recovery, health, backup, closure and loop transitions."
+updated_at = "2026-12-02T11:55:53Z"
+capsule = "Session entry reads current.json first and resumes its existing task/frontier; task handoffs and reopening use governed revisions and verified heartbeat routing."
 claim_boundary = "This framework source owns the procedure and rules it states; it does not prove live project state, project outcomes, or facts outside its declared scope."
 entities = ["KAIROS", "KAIROS_OPERATIONS"]
 facets = ["operations", "cli", "heartbeat", "recovery"]
@@ -31,12 +31,33 @@ intent = "heartbeat"
 question = "How do I run a material KAIROS heartbeat?"
 target = "s-material-heartbeat"
 
+[[answers]]
+intent = "task_handoff"
+question = "How do supersede-task and reopen-task hand off a task without completing its criteria?"
+target = "s-task-closure-and-finalization"
+
+[[answers]]
+intent = "task_handoff"
+question = "reopen-task"
+target = "s-task-closure-and-finalization"
+
 [[search_contract]]
 query = "How do I enter and operate a KAIROS session?"
 expected = "KAIROS_OPERATIONS#s-session-entry"
 required_top_k = 1
 
+[[search_contract]]
+query = "How do supersede-task and reopen-task hand off a task without completing its criteria?"
+expected = "KAIROS_OPERATIONS#s-task-closure-and-finalization"
+required_top_k = 5
+
+[[search_contract]]
+query = "reopen-task"
+expected = "KAIROS_OPERATIONS#s-task-closure-and-finalization"
+required_top_k = 5
+
 [refs]
+loop_index = "[ref:docs/LLM_LOOP_GOVERNANCE_INDEX.md#s-preflight|id:WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX|v:dynamic|rel:requires|tags:preflight|src:framework]"
 +++
 # KAIROS Operations
 
@@ -71,16 +92,18 @@ harness and run `kairos search "<question>"` without `--workspace`; the packaged
 projection is read-only and source-hash verified. Use that path to retrieve project-initiation,
 retrieval, Workshop, authority-migration and limitation rules before creating project state.
 
-Read, in order:
+For an initialized project, resolve the following paths against the exact bound project workspace (not the framework root), and read in order:
 
-1. `AGENTS.md#s-operating-loop`
-2. `current.json`
+1. `current.json`
+2. `AGENTS.md#s-operating-loop`
 3. `_LOOP_GATE.md#s-verdict`
 4. `NEURAL_CORTEX.md#s-orientation`
 5. `ACTIVE.md#s-active-frontier`
 6. the active task and first uncovered criterion
 
-Then ask one explicit question before broad body reads.
+First entry, restart and resume follow [ref:workspace/docs/START_HERE_AGENT.md#s-start|id:KAIROS_AGENT_ENTRYPOINT|v:dynamic|rel:requires|tags:entry,resume|src:framework]. Continue the existing active task/frontier; do not create a Guardian session or reset an investigation merely because the model session restarted.
+
+Before selecting a substantive operation, follow the central framework index in the typed header reference and execute [ref:workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md#s-loop|id:KAIROS_HYPOTHESIS_TO_PATCH_LOOP|v:dynamic|rel:requires|tags:method,investigation|src:framework]. Framework rules resolve against the verified framework root; the project list above supplies live IDs/frontier, not an abbreviated competing method. Frozen Memory only supplies reviewed kickoff navigation. Then ask the precise current uncertainty and use the indexed retrieval/proof/mutation sequence; missing facts or required unsupported transitions cannot be guessed.
 
 <a id="s-search-and-freshness"></a>
 ## Search and freshness
@@ -297,14 +320,33 @@ Backup retention prunes only older verified KAIROS packages after the newest pac
 <a id="s-task-closure-and-finalization"></a>
 ## Task closure and finalization
 
-> Capsule: Task closure requires a promoted success report for every criterion and at least one linked artifact of every type declared by required_artifact_types. It then marks the task's evidenced criteria complete in the authoritative goal JSON and
+> Capsule: Task closure requires explicit current-contract acceptance in a promoted success report for each criterion and at least one linked artifact of every type declared by required_artifact_types. Use new-report --accept-criterion only for explicitly reviewed complete criterion evidence; native coverage exposes current_contract_sha256. A bounded success report without that binding remains referenced. Missing, malformed or stale bindings cannot justify closure, including for legacy completed criteria. The canonical header grammar owns the binding fields and hash domain. The gate then marks the task's evidenced criteria complete in the authoritative goal JSON and
 
 ```powershell
 python -m kairos close-task --workspace ..\kairos_workspace --id TASK_0042 --next-task TASK_0043 --mode verify
 python -m kairos finalize --workspace ..\kairos_workspace
 ```
 
-Task closure requires a promoted success report for every criterion and at least one linked artifact of every type declared by `required_artifact_types`. It then marks the task's evidenced criteria complete in the authoritative goal JSON and closes the milestone and goal only when all children are closed. `--next-task` may atomically route runtime state to an already-promoted open successor; omitting it leaves no active task. Finalization applies the same coverage gate and additionally requires archive promotion and a verified backup. After `FINALIZED`, ordinary heartbeats are rejected.
+Task closure requires explicit current-contract acceptance in a promoted success report for each criterion and at least one linked artifact of every type declared by `required_artifact_types`. Use new-report --accept-criterion only for explicitly reviewed complete criterion evidence; native coverage exposes current_contract_sha256. A bounded success report without that binding remains referenced. Missing, malformed or stale bindings cannot justify closure, including for legacy completed criteria. The canonical header grammar owns the binding fields and hash domain. The gate then marks the task's evidenced criteria complete in the authoritative goal JSON and closes the milestone and goal only when all children are closed. `--next-task` may atomically route runtime state to an already-promoted open successor; omitting it leaves no active task. Finalization applies the same coverage gate and additionally requires archive promotion and a verified backup. After `FINALIZED`, ordinary heartbeats are rejected.
+
+### Task supersession and reopening
+
+Use `supersede-task --id TASK_OLD --successor TASK_NEW --reason "Continue the outstanding work"` with the workspace explicitly selected. When TASK_OLD is selected, also pass `--active-criterion CRIT_NEW` naming a criterion on TASK_NEW. The verified heartbeat selects the successor, its goal and milestone, and the specified criterion. An unselected predecessor leaves the current selection in place.
+
+Before the command, promote the successor's account of the inherited findings. In its anchored handoff section (for example `s-handoff`), point to the predecessor with a typed `rel:supersedes` reference. Each open bug needs a `rel:tracks` reference in a handoff section of a remaining open receiving task. Every criterion named by the predecessor needs an open owner in its own goal and milestone. Different open tasks may own different criteria and bugs. Example successor text:
+
+```text
+Continue investigation of the outstanding acceptance failure.
+[ref:tasks/task_TASK_OLD.md#s-objective|id:TASK_OLD|v:dynamic|rel:supersedes|tags:handoff|src:declared]
+Retest the following open finding.
+[ref:bugs/bug_BUG_EXAMPLE.md#s-observation|id:BUG_EXAMPLE|v:dynamic|rel:tracks|tags:handoff|src:declared]
+```
+
+The predecessor gains a promoted revision with state `superseded`, a versioned `refs.superseded_by` pointer and the reason and receiving tasks in its handoff section. The heartbeat is the transition proof. Search continues to expose the task, historical reports and bugs. ACTIVE.md counts the remaining open tasks. Incomplete criterion evidence still blocks closure and finalization.
+
+Use `reopen-task --id TASK_OLD --reason "Resume the original investigation"` to restore the previous open state in a new revision. Both commands reject ordinary edit permits as authority for the transition. A replay of the same completed invocation returns its original proof. After reopening, supply the current `--expected-revision` for a new supersession. An interrupted attempt can resume when its bound bytes and receiving-task obligations still agree.
+
+A source-only rebuild needs external proof for each superseded revision. It accepts a matching native promotion receipt, an exact revision from a verified same-workspace backup, or the task bytes bound by a verified Golden workspace snapshot. Without matching proof the rebuild refuses. Ordinary loop task snapshots omit superseded revisions. An unambiguous explicit successor criterion in an attested handoff can restore the route when rolling heartbeat files are absent.
 
 <a id="s-numbered-loop-transition"></a>
 ## Numbered loop transition

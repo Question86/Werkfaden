@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import stat
 import tempfile
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -242,23 +243,38 @@ def restore_rollback_preimage(backup: Path, live: Path, digest: str, mtime_ns: A
     return sha256_bytes(live.read_bytes()) == digest and live.stat().st_mtime_ns == mtime_ns
 
 
-def sqlite_snapshot(source: Path, destination: Path) -> None:
+def sqlite_snapshot(source: Path, destination: Path, *, validate_source: bool = False) -> None:
     reject_link_components(source, label="SQLite source")
     reject_link_components(destination.parent, label="SQLite snapshot parent")
     if destination.exists() or destination.is_symlink():
         reject_link_components(destination, label="SQLite snapshot destination")
+        if source.samefile(destination):
+            raise WorkshopError("SQLITE_SNAPSHOT_SAME_FILE", "source and checkpoint must be different files")
+    for path in (source, destination):
+        for suffix in ("-journal", "-wal", "-shm"):
+            reject_link_components(Path(str(path) + suffix), label="SQLite sidecar")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    source_uri = f"file:{source.as_posix()}?mode=ro"
-    input_connection = sqlite3.connect(source_uri, uri=True)
-    output_connection = sqlite3.connect(destination)
-    try:
-        input_connection.backup(output_connection)
-        row = output_connection.execute("PRAGMA integrity_check").fetchone()
-        if not row or row[0] != "ok":
-            raise WorkshopError("SQLITE_SNAPSHOT_INVALID", f"snapshot integrity check failed: {row}")
-    finally:
-        output_connection.close()
-        input_connection.close()
+    source_uri = source.resolve().as_uri() + "?mode=ro" if validate_source else f"file:{source.as_posix()}?mode=ro"
+    with closing(sqlite3.connect(source_uri, uri=True)) as input_connection:
+        if validate_source:
+            # Pin the same read snapshot for prevalidation and backup. A bad
+            # source must not overwrite the sole last known good checkpoint.
+            input_connection.execute("BEGIN")
+            rows = input_connection.execute("PRAGMA integrity_check").fetchall()
+            if rows != [("ok",)]:
+                raise WorkshopError("SQLITE_SOURCE_INVALID", "source integrity check failed", details=rows)
+        with closing(sqlite3.connect(destination)) as output_connection:
+            if validate_source:
+                mode = output_connection.execute("PRAGMA journal_mode=DELETE").fetchone()
+                if mode != ("delete",):
+                    raise WorkshopError("SQLITE_CHECKPOINT_JOURNAL_INVALID", "checkpoint requires SQLite rollback journaling")
+                output_connection.execute("PRAGMA synchronous=FULL")
+            input_connection.backup(output_connection)
+            check = output_connection.execute("PRAGMA integrity_check")
+            result = check.fetchall() if validate_source else check.fetchone()
+            valid = result == [("ok",)] if validate_source else bool(result and result[0] == "ok")
+            if not valid:
+                raise WorkshopError("SQLITE_SNAPSHOT_INVALID", "snapshot integrity check failed", details=result)
 
 
 def deterministic_tree_hash(root: Path, relative_paths: Iterable[str]) -> str:

@@ -2,13 +2,13 @@
 schema = "kairos-context/v1"
 id = "KAIROS_INVESTIGATION_GUARDIAN"
 type = "documentation"
-revision = 1
+revision = 2
 state = "active"
 authority = "operating_contract"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_INVESTIGATION_GUARDIAN"
-updated_at = "2026-10-30T01:33:38Z"
-capsule = "Guardian investigation, Memory preflight, evidence chain and bounded multi-transaction patch-session enforcement."
+updated_at = "2026-11-08T23:01:56Z"
+capsule = "Configured Guardian investigations enforce evidence and patch-session ordering; standard session entry follows current.json without automatic Guardian startup."
 claim_boundary = "Defines the supported configured Guardian path; it does not make an LLM explanation true or constrain arbitrary hostile OS/Python writes."
 entities = ["KAIROS", "KAIROS_INVESTIGATION_GUARDIAN"]
 facets = ["framework-documentation", "current-authority"]
@@ -63,6 +63,8 @@ A bound project has exactly one Workshop control-plane config: `<workspace>/.kai
 
 <a id="s-required-investigation"></a>
 ## Required investigation
+
+Session entry/resume is owned by [ref:workspace/docs/START_HERE_AGENT.md#s-start|id:KAIROS_AGENT_ENTRYPOINT|v:dynamic|rel:requires|tags:entry,resume|src:framework]. Read current.json and continue its existing task/frontier; startup alone does not start or reframe an investigation. The ordered sequence below applies to the selected investigation under its configured Guardian profile. Actual operation gates remain binding, while stale historical sessions do not become a separate startup authority.
 
 > Capsule: Documents the ordered evidence and falsification stages required before a patch session.
 

@@ -45,12 +45,14 @@ def record_routing_receipt(workspace, database, search_result, freshness):
     return _bind_routing_receipt(database, receipt, guardian)
 
 
-def issue_source_permit(workspace, database, *, routing_receipt_id, purpose, paths, patterns, reason, ttl_seconds=300):
+def issue_source_permit(workspace, database, *, routing_receipt_id, purpose, paths, patterns, reason, ttl_seconds=300,
+                        offset=0, expected_scope_sha256=None):
     try:
         guardian = source_permit_guard(workspace, purpose)
     except GuardianBridgeError as exc:
         raise _bridge_error(exc) from exc
-    receipt = _legacy.issue_source_permit(workspace, database, routing_receipt_id=routing_receipt_id, purpose=purpose, paths=paths, patterns=patterns, reason=reason, ttl_seconds=ttl_seconds)
+    receipt = _legacy.issue_source_permit(workspace, database, routing_receipt_id=routing_receipt_id, purpose=purpose, paths=paths, patterns=patterns, reason=reason, ttl_seconds=ttl_seconds,
+                                          offset=offset, expected_scope_sha256=expected_scope_sha256)
     if guardian:
         receipt = {**receipt, "guardian": dict(guardian)}
         with database.transaction() as connection:

@@ -2,19 +2,22 @@
 schema = "kairos-context/v1"
 id = "KAIROS_FRAMEWORK_RULES"
 type = "documentation"
-revision = 7
+revision = 14
 state = "active"
 authority = "operating_contract"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_FRAMEWORK_RULES"
-updated_at = "2026-10-30T19:18:31Z"
-capsule = "Binding operating rules for KAIROS authority, retrieval-first context acquisition, and mandatory metadata aftercheck before ordinary Workshop source patches can be applied."
+updated_at = "2026-12-02T06:47:30Z"
+capsule = "Binding operating rules start initialized-project entry/resume at current.json and retain canonical retrieval, semantic maintenance and verified native mutation."
 claim_boundary = "This framework source owns the procedure and rules it states; it does not prove live project state, project outcomes, or facts outside its declared scope."
 entities = ["KAIROS", "KAIROS_FRAMEWORK_RULES"]
 facets = ["operating-rules", "authority", "bootstrap", "change-discipline", "metadata-aftercheck"]
 criteria = []
 does_not_answer = ["live project state", "project-specific execution outcome"]
 distribution_role = "current_authority"
+template_source = "kairos/kairos_harness/kairos/templates.py::render_document"
+template_source_sha256 = "e8980f750caf167b930c91ab26b68058282fe65a90a308267d2aa789c92c7364"
+template_variant = "compact-context-index"
 
 [[answers]]
 intent = "operating_rules"
@@ -37,9 +40,10 @@ question = "What does KAIROS refuse to infer or bypass?"
 target = "s-fail-closed-boundaries"
 
 [refs]
+loop_index = "[ref:docs/LLM_LOOP_GOVERNANCE_INDEX.md#s-preflight|id:WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX|v:dynamic|rel:requires|tags:preflight|src:framework]"
 bootstrap = "[ref:docs/FRAMEWORK_BOOTSTRAP.md#s-before-project-intake|id:KAIROS_FRAMEWORK_BOOTSTRAP|v:3|rel:requires|tags:bootstrap,retrieval|src:framework]"
 kickstart = "[ref:docs/PROJECT_KICKSTART.md#s-1-project-intent-precedes-code-discovery|id:KAIROS_PROJECT_KICKSTART|v:3|rel:requires|tags:intent,kickstart|src:framework]"
-workshop = "[ref:docs/WORKSHOP.md#s-overview|id:KAIROS_WORKSHOP|v:8|rel:requires|tags:workshop,mutation,metadata-aftercheck|src:framework]"
+workshop = "[ref:docs/WORKSHOP.md#s-overview|id:KAIROS_WORKSHOP|v:12|rel:requires|tags:workshop,mutation,metadata-aftercheck|src:framework]"
 
 [[search_contract]]
 query = "How must an agent operate KAIROS?"
@@ -62,6 +66,7 @@ required_top_k = 1
 
 > Capsule: Binding operating rules for KAIROS authority, retrieval-first context acquisition, and mandatory metadata aftercheck before ordinary Workshop source patches can be applied.
 
+
 <a id="s-authority-and-placement"></a>
 ## Authority and placement
 
@@ -75,6 +80,8 @@ Place durable content by epistemic role: goals in `goals/`, bounded work in `tas
 outcomes in `reports/`, causal failures in `bugs/`, implementation maps in `code/`, source
 facts in `research/`, tradeoffs in `decisions/`, stable synthesis in `docs/`, and closed
 loop material in `archive/`.
+
+Document creation, reuse, templates and task artifact maintenance are owned once by [ref:docs/CANONICAL_DOCUMENTS.md#s-task-document-lifecycle|id:KAIROS_CANONICAL_DOCUMENTS|v:dynamic|rel:requires|tags:documents|src:framework]. No maintained document may bypass its registered template/renderer contract. Keep actual enforcement limitations explicit.
 
 <a id="s-project-initiation-authority"></a>
 ## Project initiation authority
@@ -93,6 +100,8 @@ projects combine these authorities without projecting non-C-family files as tran
 <a id="s-mandatory-context-loop"></a>
 ## Mandatory context loop
 
+For an initialized project, first entry, restart and resume begin at the bound workspace current.json under [ref:workspace/docs/START_HERE_AGENT.md#s-start|id:KAIROS_AGENT_ENTRYPOINT|v:dynamic|rel:requires|tags:entry,resume|src:framework]. Continue the indicated task/frontier and inspect existing native transaction state. Do not create or restart a Guardian investigation solely to enter the session.
+
 > Capsule: Before a project workspace exists, query the immutable framework corpus with kairos search "<question>" and no --workspace; use it to retrieve the governing KAIROS procedure instead of reconstructing rules from the directory tree. Once proj
 
 Before a project workspace exists, query the immutable framework corpus with `kairos search "<question>"` and no `--workspace`; use it to retrieve the governing KAIROS procedure instead of reconstructing rules from the directory tree. Once project intake exists, project questions use the project workspace.
@@ -102,6 +111,8 @@ smallest authoritative sections, chase typed references, perform one bounded act
 the matching source document, promote it in the same heartbeat, validate the result, and
 checkpoint the frontier. A search miss is not proof of absence; inspect the owning source
 when the contract requires it.
+
+Every substantive initialized-project action requires the bounded Search-and-Graph preflight in [ref:docs/LLM_LOOP_GOVERNANCE_INDEX.md#s-preflight|id:WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX|v:dynamic|rel:requires|tags:loop,preflight|src:framework]. The index routes exact step owners; its fixed bootstrap boundary grants no invented source operation. Current working rules are owned by framework workspace/docs. Execute [ref:workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md#s-loop|id:KAIROS_HYPOTHESIS_TO_PATCH_LOOP|v:dynamic|rel:requires|tags:method,investigation|src:framework]; the orient/action summary above cannot waive its hypothesis, independent falsifiers, map, counterprobe, exact-source proof, review, metadata or fresh-evidence obligations. Frozen personal Memory supplies structural kickoff navigation only. A required unsupported native or host gate remains an explicit implementation gap; do not invent another work method.
 
 <a id="s-fail-closed-boundaries"></a>
 ## Fail-closed boundaries

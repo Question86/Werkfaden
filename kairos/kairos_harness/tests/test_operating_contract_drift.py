@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from kairos.framework import FRAMEWORK_DOCUMENT_PATHS, source_distribution_root
+from kairos.frontmatter import split_frontmatter
 
 
 class OperatingContractDriftTests(unittest.TestCase):
@@ -24,11 +25,11 @@ class OperatingContractDriftTests(unittest.TestCase):
                         "tx-recycle-submit", "tx-recycle-drain", "tx-document-reconcile"):
             self.assertIn(command, cli)
             self.assertIn(command, operations)
-        revision = re.search(r"(?m)^revision = (\d+)$", workshop)
-        self.assertIsNotNone(revision)
+        revision = split_frontmatter(workshop).metadata["revision"]
+        self.assertIsInstance(revision, int)
         match = re.search(r"\[ref:docs/WORKSHOP\.md#s-overview\|id:KAIROS_WORKSHOP\|v:(\d+)\|", agents)
         self.assertIsNotNone(match)
-        self.assertEqual(int(match.group(1)), int(revision.group(1)))
+        self.assertEqual(int(match.group(1)), revision)
 
 if __name__ == "__main__":
     unittest.main()

@@ -58,6 +58,9 @@ def rebuild_derived_state(
             "history recovery requires both one backup id and at least one exact revision identity"
         )
     with workspace_write_lock(workspace):
+        from .golden import verify_declared_framework_authority
+
+        verify_declared_framework_authority(workspace)
         config = load_config(workspace)
         occupied = [path for path in _derived_paths(workspace) if path.exists()]
         if occupied:

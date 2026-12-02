@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import uuid
 import zipfile
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -424,13 +425,13 @@ def _create_backup_locked(workspace: Path, *, keep: int) -> dict[str, Any]:
     try:
         partial.mkdir()
         db_target = partial / "kairos.db"
-        src = source_database.connect(read_only=True)
-        dst = sqlite3.connect(db_target)
-        try:
+        # Enter source ownership before opening the destination.  Its close is
+        # also guaranteed when destination acquisition or destination close fails.
+        with (
+            closing(source_database.connect(read_only=True)) as src,
+            closing(sqlite3.connect(db_target)) as dst,
+        ):
             src.backup(dst, pages=128, sleep=0.05)
-        finally:
-            dst.close()
-            src.close()
         source_entries: list[dict[str, Any]] = []
         sources_zip = partial / "sources.zip"
         with zipfile.ZipFile(sources_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:

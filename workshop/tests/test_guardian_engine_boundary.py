@@ -668,6 +668,8 @@ class GuardianEngineBoundaryTests(unittest.TestCase):
             ("missing snapshot", "snapshot_missing", "GUARDIAN_SOURCE_SNAPSHOT_MISSING"),
             ("changed size", "snapshot_size", "GUARDIAN_SOURCE_SNAPSHOT_CHANGED"),
             ("changed time", "snapshot_time", "GUARDIAN_SOURCE_SNAPSHOT_CHANGED"),
+            ("missing raw hash", "snapshot_hash_missing", "GUARDIAN_SOURCE_SNAPSHOT_UNBOUND"),
+            ("wrong raw hash", "snapshot_hash_wrong", "GUARDIAN_SOURCE_SNAPSHOT_CHANGED"),
             ("metadata line", "metadata", "GUARDIAN_SOURCE_LEDGER_MATCH_INVALID"),
             ("out of range line", "line_range", "GUARDIAN_SOURCE_LEDGER_MATCH_INVALID"),
             ("negative decorated view", "negative", "GUARDIAN_SOURCE_LEDGER_NEGATIVE_UNSUPPORTED"),
@@ -698,6 +700,10 @@ class GuardianEngineBoundaryTests(unittest.TestCase):
                     value["file_snapshot"][0]["size"] += 1
                 elif change == "snapshot_time":
                     value["file_snapshot"][0]["mtime_ns"] -= 1
+                elif change == "snapshot_hash_missing":
+                    value["file_snapshot"][0].pop("sha256")
+                elif change == "snapshot_hash_wrong":
+                    value["file_snapshot"][0]["sha256"] = "0" * 64
                 elif change == "metadata":
                     matches[0]["line"] = 1
                 elif change == "line_range":
@@ -710,7 +716,7 @@ class GuardianEngineBoundaryTests(unittest.TestCase):
                     stat = path.stat()
                     current_paths = [relative]
                     value["paths"] = current_paths
-                    value["file_snapshot"] = [{"path": relative, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}]
+                    value["file_snapshot"] = [{"path": relative, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}]
                     matches = [{"path": relative, "line": 1, "patterns": ["fixture"]}]
                 candidate = {**permit, "receipt_json": json.dumps(value)}
                 with self.assertRaises(WorkshopError) as caught:
@@ -756,7 +762,7 @@ class GuardianEngineBoundaryTests(unittest.TestCase):
             binding = {"guardian_id": "GRD2_COMPONENT", "state_ticket_id": "GST_COMPONENT", "step": "EXACT_SOURCE"}
             origin = {
                 "root_relative": ".", "paths": [relative], "guardian": binding,
-                "file_snapshot": [{"path": relative, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}],
+                "file_snapshot": [{"path": relative, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "sha256": hashlib.sha256(document.read_bytes()).hexdigest()}],
             }
             permit = {"scope_sha256": "f" * 64, "receipt_json": json.dumps(origin)}
             receipt = {"guardian": binding, "scope_sha256": "f" * 64}

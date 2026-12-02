@@ -190,7 +190,7 @@ def _acl_plan(engine: WorkshopEngine) -> dict[str, Any]:
     }
 
 
-def execute(arguments: argparse.Namespace) -> dict[str, Any]:
+def execute(arguments: argparse.Namespace, *, engine: WorkshopEngine | None = None) -> dict[str, Any]:
     # Dispatch must pass through public CLI Guardian validation.
     frame = inspect.currentframe()
     caller = frame.f_back if frame is not None else None
@@ -200,7 +200,7 @@ def execute(arguments: argparse.Namespace) -> dict[str, Any]:
             or caller.f_globals.get("__name__") != "runtime_sync_workshop.cli"
             or Path(str(caller.f_globals.get("__file__", ""))).resolve() != expected):
         raise WorkshopError("PRIVATE_CLI_DIRECT_USE", "use the guarded public CLI")
-    engine = WorkshopEngine(Path(arguments.config))
+    engine = engine if engine is not None else WorkshopEngine(Path(arguments.config))
     bootstrap = BootstrapRepair(engine)
     auxiliary = AuxiliaryDocumentTransaction(engine)
     authority = AuthorityMigration(engine)

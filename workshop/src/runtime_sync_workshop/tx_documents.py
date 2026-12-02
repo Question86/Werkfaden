@@ -969,13 +969,78 @@ def _ensure_chunk_projection_schema(database: Any) -> None:
         database.initialize()
 
 
+def _correction_sources(engine: Any, state: dict[str, Any], workspace_id: str) -> dict[str, str]:
+    """Publish only the immutable receipt bytes accepted by the native writer."""
+    from kairos.transaction_document import (review_correction_bytes, validate_review_correction,
+        render_review_correction, review_correction_identity, apply_reason_corrections)
+    from kairos.constants import MAX_DOCUMENT_BYTES
+    records = state.get("recycling_corrections") or []
+    if not records:
+        return {}
+    review = state.get("recycling") or {}
+    apply_reason_corrections(review["decisions"], records, transaction_id=state["transaction_id"],
+        inventory_sha256=review["inventory_sha256"], base_analysis_sha256=review["analysis_sha256"])
+    sources = {}
+    for item in records:
+        packet = item["packet"]
+        digest = validate_review_correction(packet)
+        path = engine._transaction_path(state["transaction_id"]) / "review-corrections" / (packet["request_sha256"] + ".json")
+        reject_link_components(path, label="immutable correction receipt")
+        if (not path.is_file() or path.stat().st_nlink != 1 or path.read_bytes() != review_correction_bytes(packet)
+                or digest != item["receipt_sha256"]
+                or packet["author_scope"]["workspace_id"] != workspace_id
+                or packet["subject_scope"]["workspace_id"] != workspace_id):
+            raise WorkshopError("TX_CORRECTION_RECEIPT_INVALID", "correction source differs from accepted immutable receipt")
+        _, relative = review_correction_identity(state["transaction_id"], digest)
+        text = render_review_correction(packet)
+        if sha256_bytes(text.encode("utf-8")) != item["document_sha256"] or len(text.encode("utf-8")) > MAX_DOCUMENT_BYTES:
+            raise WorkshopError("TX_CORRECTION_SOURCE_DRIFT", "correction source recipe or byte budget differs")
+        sources[relative] = text
+    return sources
+
+
+def _assert_correction_projection(engine: Any, state: dict[str, Any], *, atoms: bool = True) -> None:
+    from kairos.workspace import load_config
+    from kairos.transaction_document import apply_reason_corrections, document_id
+    records = state.get("recycling_corrections") or []
+    if not records:
+        return
+    sources = _correction_sources(engine, state, str(load_config(engine.config.kairos_workspace)["workspace_id"]))
+    with closing(sqlite3.connect(engine.config.kairos_database)) as connection:
+        connection.row_factory = sqlite3.Row
+        for relative, text in sources.items():
+            path = engine.config.kairos_workspace / relative
+            reject_link_components(path, label="immutable correction source")
+            row = connection.execute("SELECT content_sha256 FROM artifacts WHERE path=?", (relative,)).fetchone()
+            if (not path.is_file() or path.stat().st_nlink != 1 or path.read_bytes() != text.encode("utf-8")
+                    or row is None or row["content_sha256"] != sha256_bytes(text.encode("utf-8"))):
+                raise WorkshopError("TX_CORRECTION_SQL_PENDING", "correction source has no exact physical/SQL projection")
+        if atoms:
+            review = state["recycling"]
+            expected, _ = apply_reason_corrections(review["decisions"], records, transaction_id=state["transaction_id"],
+                inventory_sha256=review["inventory_sha256"], base_analysis_sha256=review["analysis_sha256"])
+            rows = connection.execute("SELECT * FROM tx_recycling_atoms WHERE artifact_id=?",
+                (document_id(state["transaction_id"]),)).fetchall()
+            by_id = {row["unit_id"]: row for row in rows}
+            if len(rows) != len(expected):
+                raise WorkshopError("TX_CORRECTION_SQL_PENDING", "effective correction row coverage differs")
+            for item in expected:
+                row = by_id.get(item["unit_id"])
+                if (row is None or any(row[key] != item.get(key) for key in
+                        ("path", "baseline_sha256", "candidate_sha256", "disposition", "reason"))
+                        or json.loads(row["evidence_json"]) != (item.get("evidence_proofs") or item["evidence_refs"])
+                        or bool(row["protected"]) != item["protected"]):
+                    raise WorkshopError("TX_CORRECTION_SQL_PENDING", "effective correction projection differs from source chain")
+
+
 def _publish_chunk_sources(engine: Any, state: dict[str, Any], workspace_id: str,
                             captured: dict[str, Any]) -> None:
     """Publish bounded child batches before their parent; preserve the TX outbox."""
     from kairos.database import KnowledgeDatabase
     from kairos.heartbeat import run_heartbeat
     from kairos.util import atomic_write_text, sha256_text
-    sources = _chunk_sources(engine, state, workspace_id)
+    sources = {**_chunk_sources(engine, state, workspace_id),
+               **_correction_sources(engine, state, workspace_id)}
     if not sources:
         return
     workspace = engine.config.kairos_workspace
@@ -990,8 +1055,8 @@ def _publish_chunk_sources(engine: Any, state: dict[str, Any], workspace_id: str
             reject_link_components(path, label="recycling chunk source")
             if path.exists() and (not path.is_file() or path.stat().st_nlink != 1 or path.read_bytes() != text.encode("utf-8")):
                 raise WorkshopError("TX_RECYCLING_CHUNK_SOURCE_DRIFT", "immutable subordinate source differs; do not overwrite it")
-            row = connection.execute("SELECT source_sha256 FROM tx_recycling_chunks WHERE source_path=?", (relative,)).fetchone()
-            if not path.exists() or row is None or row["source_sha256"] != sha256_text(text):
+            row = connection.execute("SELECT content_sha256 FROM artifacts WHERE path=?", (relative,)).fetchone()
+            if not path.exists() or row is None or row["content_sha256"] != sha256_text(text):
                 pending.append(relative)
     governance, _ = engine._import_kairos()
     for start in range(0, len(pending), 32):
@@ -1015,6 +1080,7 @@ def _publish_chunk_sources(engine: Any, state: dict[str, Any], workspace_id: str
                                 details=result.get("failures"))
         assert_projection_source_unchanged(engine, state["transaction_id"], captured)
     _assert_chunk_projection(engine, state)
+    _assert_correction_projection(engine, state, atoms=False)
 
 
 def publish(engine: Any, state: dict[str, Any]) -> dict[str, Any]:
@@ -1323,6 +1389,7 @@ def assert_projected(engine: Any, transaction_id: str, *, ignore_pending: bool =
                             "current material source has no matching full-state Markdown/SQL projection checkpoint")
     review = state.get("recycling") if isinstance(state.get("recycling"), dict) else {}
     _assert_chunk_projection(engine, state)
+    _assert_correction_projection(engine, state)
     if review.get("status") == "REVIEWED":
         with closing(sqlite3.connect(engine.config.kairos_database)) as con:
             con.row_factory = sqlite3.Row

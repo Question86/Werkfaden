@@ -15,6 +15,7 @@ from .constants import (
 )
 from .frontmatter import ParsedFrontmatter, split_frontmatter
 from .query import fts_match, tokenize
+from .goals import project_goal_coverage
 from .references import Reference, ReferenceError, collect_references, validate_reference_targets
 from .sections import Section, parse_sections, validate_answer_targets
 from .util import (
@@ -270,6 +271,98 @@ def _paged_recycling_rows(connection: Any, payload: dict[str, Any]) -> list[dict
         raise PromotionError("completed paged review has missing global coverage")
     return rows
 
+def _review_correction_payload(body: str) -> dict[str, Any]:
+    from .transaction_document import REVIEW_CORRECTION_SOURCE_SCHEMA, validate_review_correction
+    body = body.strip()
+    if body.startswith("> Capsule:"):
+        parts = body.split("\n\n", 1)
+        body = parts[1].strip() if len(parts) == 2 else ""
+    match = re.fullmatch(r"(`{3,})json\n([^\x00]+?)\n\1", body, re.DOTALL)
+    if match is None:
+        raise PromotionError("correction source requires one exact literal JSON payload")
+    try:
+        payload = json.loads(match[2], parse_constant=lambda name: (_ for _ in ()).throw(ValueError(name)))
+        if not isinstance(payload, dict) or set(payload) != {"schema", "receipt_sha256", "packet"} or payload["schema"] != REVIEW_CORRECTION_SOURCE_SCHEMA:
+            raise ValueError("invalid correction source envelope")
+        if validate_review_correction(payload["packet"]) != payload["receipt_sha256"]:
+            raise ValueError("correction receipt hash differs")
+    except (ValueError, TypeError, KeyError) as exc:
+        raise PromotionError("invalid immutable correction payload") from exc
+    return payload
+
+
+def _validate_review_correction_source(document: "PreparedDocument") -> None:
+    from .transaction_document import render_review_correction, review_correction_identity, REVIEW_CORRECTION_SOURCE_SCHEMA
+    meta = document.frontmatter.metadata
+    section = next((part for part in document.sections if part.section_id == "s-graph-metadata"), None)
+    if section is None:
+        raise PromotionError("correction source requires its exact ledger section")
+    payload = _review_correction_payload(section.body)
+    packet, digest = payload["packet"], payload["receipt_sha256"]
+    identity, path = review_correction_identity(packet["transaction_id"], digest)
+    if (meta.get("review_correction_schema") != REVIEW_CORRECTION_SOURCE_SCHEMA
+            or meta.get("id") != identity or document.relative_path != path
+            or render_review_correction(packet) != document.text):
+        raise PromotionError("correction document identity, scope or immutable recipe differs")
+
+
+def _corrected_recycling_rows(connection: Any, payload: dict[str, Any], metadata: dict[str, Any]) -> list[dict[str, Any]]:
+    from .transaction_document import (apply_reason_corrections, render_review_correction,
+                                       review_correction_identity)
+    from .frontmatter import split_frontmatter
+    required = {"schema", "transaction_id", "base_index", "correction_sources", "effective_head_sha256"}
+    if set(payload) != required or payload["transaction_id"] != metadata.get("transaction_id"):
+        raise PromotionError("invalid corrected review source identity")
+    base = payload["base_index"]
+    if (not isinstance(base, dict) or base.get("schema") not in {"werkfaden-tx-recycling-index/v1", "werkfaden-tx-recycling-index/v2"}
+            or base.get("transaction_id") != payload["transaction_id"]
+            or base.get("analysis_sha256") != metadata.get("recycling_analysis_sha256")
+            or not isinstance(base.get("inventory_sha256"), str)
+            or re.fullmatch(r"[0-9a-f]{64}", base["inventory_sha256"]) is None
+            or (base["schema"].endswith("/v2") and base.get("status") != "REVIEWED")):
+        raise PromotionError("correction base is not an exact completed original review")
+    rows = _paged_recycling_rows(connection, base) if base["schema"].endswith("/v2") else base.get("decisions")
+    if not isinstance(rows, list) or (base["schema"].endswith("/v1") and len(rows) > 4000):
+        raise PromotionError("invalid original correction review rows")
+    list(_validated_recycling_decisions(rows))
+    sources = payload["correction_sources"]
+    if not isinstance(sources, list) or not sources:
+        raise PromotionError("corrected review requires ordered immutable sources")
+    records, seen = [], set()
+    for ref in sources:
+        if (not isinstance(ref, dict) or set(ref) != {"artifact_id", "source_path", "receipt_sha256", "document_sha256"}
+                or not all(isinstance(ref.get(k), str) and re.fullmatch(r"[0-9a-f]{64}", ref[k]) for k in ("receipt_sha256", "document_sha256"))):
+            raise PromotionError("invalid correction source reference")
+        identity, path = review_correction_identity(payload["transaction_id"], ref["receipt_sha256"])
+        if identity in seen or ref["artifact_id"] != identity or ref["source_path"] != path:
+            raise PromotionError("correction source identity is repeated or changed")
+        seen.add(identity)
+        source = connection.execute("SELECT path,content_sha256,metadata_json FROM artifacts WHERE artifact_id=?", (identity,)).fetchone()
+        section = connection.execute("SELECT body FROM sections WHERE artifact_id=? AND section_id='s-graph-metadata'", (identity,)).fetchone()
+        if source is None or section is None or source["path"] != path or source["content_sha256"] != ref["document_sha256"]:
+            raise PromotionError("exact correction source must be promoted before its parent")
+        item = _review_correction_payload(section["body"])
+        packet = item["packet"]
+        text = render_review_correction(packet)
+        if (item["receipt_sha256"] != ref["receipt_sha256"] or sha256_text(text) != ref["document_sha256"]
+                or json.loads(source["metadata_json"]) != split_frontmatter(text).metadata
+                or packet["author_scope"]["workspace_id"] != metadata.get("workspace")
+                or packet["subject_scope"]["workspace_id"] != metadata.get("workspace")
+                or any(packet["subject_scope"][key] != metadata.get(field)
+                       for key, field in (("goal_id", "goal"), ("milestone_id", "milestone"),
+                                          ("task_id", "task"), ("loop", "loop")))):
+            raise PromotionError("correction source scope, content or exact recipe differs")
+        records.append({"packet": packet, "receipt_sha256": ref["receipt_sha256"], "document_sha256": ref["document_sha256"]})
+    try:
+        effective, head = apply_reason_corrections(rows, records, transaction_id=payload["transaction_id"],
+            inventory_sha256=base["inventory_sha256"], base_analysis_sha256=base["analysis_sha256"])
+    except (ValueError, TypeError, KeyError) as exc:
+        raise PromotionError("invalid reason correction chain") from exc
+    if head != payload["effective_head_sha256"]:
+        raise PromotionError("effective reason head differs from exact correction chain")
+    return effective
+
+
 def project_transaction_recycling(connection: Any, document: "PreparedDocument") -> int:
     """Normalize the single canonical recycling ledger inside transaction Markdown.
 
@@ -281,6 +374,9 @@ def project_transaction_recycling(connection: Any, document: "PreparedDocument")
     connection.execute("DELETE FROM tx_recycling_atoms WHERE artifact_id=?", (artifact_id,))
     connection.execute("DELETE FROM tx_recycling_reviews WHERE artifact_id=?", (artifact_id,))
     connection.execute("DELETE FROM tx_recycling_chunks WHERE artifact_id=?", (artifact_id,))
+    if "review_correction_schema" in metadata:
+        _validate_review_correction_source(document)
+        return 0
     if "recycling_chunk_schema" in metadata:
         if metadata["recycling_chunk_schema"] != "werkfaden-tx-recycling-chunk-source/v1":
             raise PromotionError("unsupported recycling chunk source schema")
@@ -310,23 +406,26 @@ def project_transaction_recycling(connection: Any, document: "PreparedDocument")
         payload = json.loads(match.group(1), parse_constant=lambda name: (_ for _ in ()).throw(ValueError(name)))
     except (ValueError, TypeError) as exc:
         raise PromotionError("transaction recycling ledger is invalid strict JSON") from exc
-    if not isinstance(payload, dict) or payload.get("schema") not in {"werkfaden-tx-recycling-index/v1", "werkfaden-tx-recycling-index/v2"}:
+    if not isinstance(payload, dict) or payload.get("schema") not in {"werkfaden-tx-recycling-index/v1", "werkfaden-tx-recycling-index/v2", "werkfaden-tx-recycling-index/v3"}:
         raise PromotionError("transaction recycling ledger has an invalid schema")
     txid = metadata.get("transaction_id")
     if (not isinstance(txid, str)
             or payload.get("transaction_id") != txid
             or metadata.get("id") != "TRANSACTION_" + txid.upper()):
         raise PromotionError("transaction recycling ledger has mismatched identity")
-    sha = payload.get("analysis_sha256")
-    inventory = payload.get("inventory_sha256")
+    corrected = payload["schema"] == "werkfaden-tx-recycling-index/v3"
+    corrected_rows = _corrected_recycling_rows(connection, payload, metadata) if corrected else None
+    original = payload["base_index"] if corrected else payload
+    sha = original.get("analysis_sha256")
+    inventory = original.get("inventory_sha256")
     if any(not isinstance(val, str) or re.fullmatch(r"[0-9a-f]{64}", val) is None
            for val in (sha, inventory)):
         raise PromotionError("transaction recycling hashes must be SHA-256")
-    paged = payload["schema"] == "werkfaden-tx-recycling-index/v2"
-    completed = not paged or payload.get("status") == "REVIEWED"
+    paged = original["schema"] == "werkfaden-tx-recycling-index/v2"
+    completed = not paged or original.get("status") == "REVIEWED"
     if sha != metadata.get("recycling_analysis_sha256" if completed else "recycling_progress_sha256"):
         raise PromotionError("transaction recycling report hash does not match its header")
-    rows = _paged_recycling_rows(connection, payload) if paged else payload.get("decisions")
+    rows = corrected_rows if corrected else (_paged_recycling_rows(connection, payload) if paged else payload.get("decisions"))
     if not isinstance(rows, list) or (not paged and len(rows) > 4000):
         raise PromotionError("transaction recycling decision rows are unbounded")
     if not completed:
@@ -460,6 +559,11 @@ def _prepare_document_text(path: Path, workspace: Path, text: str, *, size: int,
     )
     _validate_contract_targets(frontmatter.metadata, sections)
     validate_answer_targets(frontmatter.metadata, sections)
+    section_ids = {section.section_id for section in sections}
+    for binding in frontmatter.metadata.get("criterion_acceptance", []):
+        if binding["evidence_section"] not in section_ids:
+            raise PromotionError("criterion acceptance evidence section is absent from the report")
+
     references = collect_references(frontmatter.metadata, sections)
     if pending_self and not external_origin:
         # Defer only the exact new document path. Validate its self-anchors
@@ -686,8 +790,14 @@ def promote_document(
         raise PromotionError(
             f"{document.relative_path} is a generated projection and cannot be promoted directly; run a heartbeat"
         )
-    metadata = document.frontmatter.metadata
     event = _event_payload(document)
+    from .governance import guard_task_promotion
+    with guard_task_promotion(workspace, database, document, event):
+        return _promote_prepared(workspace, database, document, event)
+
+
+def _promote_prepared(workspace, database, document, event):
+    metadata = document.frontmatter.metadata
     _write_event_file(workspace, event)
     existing_receipt = _load_existing_receipt(database, event["event_id"])
     if existing_receipt:
@@ -870,54 +980,7 @@ def promote_document(
                 )
             graph_counts = project_graph_layer(connection, metadata["id"], metadata)
             project_transaction_recycling(connection, document)
-            coverage_state = "evidenced" if metadata["type"] == "report" and metadata["state"] == "success" else "referenced"
-            coverage_section = metadata["answers"][0]["target"]
-            connection.execute(
-                "DELETE FROM goal_coverage WHERE artifact_id=?",
-                (metadata["id"],),
-            )
-            for criterion_id in metadata.get("criteria", []):
-                criterion_owner = connection.execute(
-                    """
-                    SELECT m.goal_id,c.milestone_id
-                    FROM criteria c
-                    JOIN milestones m ON m.milestone_id=c.milestone_id
-                    WHERE c.criterion_id=?
-                    """,
-                    (criterion_id,),
-                ).fetchone()
-                if not criterion_owner:
-                    raise PromotionError(f"artifact references unknown goal criterion: {criterion_id}")
-                if (
-                    metadata.get("goal") != criterion_owner["goal_id"]
-                    or metadata.get("milestone") != criterion_owner["milestone_id"]
-                ):
-                    raise PromotionError(
-                        f"criterion {criterion_id} belongs to "
-                        f"{criterion_owner['goal_id']}/{criterion_owner['milestone_id']}, "
-                        f"not {metadata.get('goal')}/{metadata.get('milestone')}"
-                    )
-                connection.execute(
-                    """
-                    INSERT INTO goal_coverage(
-                        criterion_id,artifact_id,section_id,coverage_state,confidence,evidence_note,updated_at
-                    ) VALUES(?,?,?,?,?,?,?)
-                    ON CONFLICT(criterion_id,artifact_id,section_id) DO UPDATE SET
-                        coverage_state=excluded.coverage_state,
-                        confidence=excluded.confidence,
-                        evidence_note=excluded.evidence_note,
-                        updated_at=excluded.updated_at
-                    """,
-                    (
-                        criterion_id,
-                        metadata["id"],
-                        coverage_section,
-                        coverage_state,
-                        1.0 if coverage_state == "evidenced" else 0.5,
-                        metadata["capsule"],
-                        now,
-                    ),
-                )
+            project_goal_coverage(connection, metadata, now)
             if document.search_contract_policy == "origin_recorded":
                 contract_results = _record_origin_contracts(metadata)
             else:

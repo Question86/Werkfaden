@@ -2,15 +2,15 @@
 schema = "kairos-context/v1"
 id = "KAIROS_README"
 type = "documentation"
-revision = 4
+revision = 5
 state = "active"
 authority = "operating_contract"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_README"
-updated_at = "2026-10-30T01:33:38Z"
+updated_at = "2026-10-30T20:05:00Z"
 capsule = "Human entry surface for installing KAIROS, querying the immutable framework corpus, and starting a separately bound project workspace with exact source authority."
 claim_boundary = "This framework source owns the procedure and rules it states; it does not prove live project state, project outcomes, or facts outside its declared scope."
-entities = ["KAIROS", "KAIROS_README"]
+entities = ["KAIROS", "Werkfaden", "KAIROS_README"]
 facets = ["entry", "installation", "bootstrap", "kickstart"]
 criteria = []
 does_not_answer = ["live project state", "project-specific execution outcome"]
@@ -30,6 +30,21 @@ target = "s-ask-kairos-how-kairos-works"
 intent = "project_kickoff"
 question = "How do I start a real project with KAIROS?"
 target = "s-start-a-real-project"
+
+[[answers]]
+intent = "procedure"
+question = "How do I start a new project with Werkfaden?"
+target = "s-start-a-real-project"
+
+[[search_contract]]
+query = "Wie starte ich ein neues Projekt mit Werkfaden?"
+expected = "KAIROS_README#s-start-a-real-project"
+required_top_k = 1
+
+[[search_contract]]
+query = "Wie beginnt man ein neues Projekt mit Werkfaden?"
+expected = "KAIROS_README#s-start-a-real-project"
+required_top_k = 1
 
 [[search_contract]]
 query = "How do I get started with KAIROS?"
@@ -103,6 +118,13 @@ framework corpus and returns section-addressed authoritative Markdown. See
 ## Start a real project
 
 > Capsule: Review a bounded human contract before read-only detection and explicitly authorized project intake.
+
+Ein neues Projekt mit Werkfaden starten oder einrichten: Zuerst den menschlichen
+Zielvertrag mit Ziel, Meilenstein, Aufgabe und Abnahmekriterien prüfen. Danach die
+Codebasis mit `kickstart detect` nur lesend untersuchen; `kickstart init` darf erst
+mit ausdrücklicher Freigabe den getrennten Projekt-Workspace anlegen. Werkfaden
+ist die Projektumgebung. Projekt und Workspace dürfen frei benannt und außerhalb
+des Framework-Ordners liegen; Projektabfragen brauchen den expliziten Workspace.
 
 Render a prompt with the following command. It does not call an LLM:
 

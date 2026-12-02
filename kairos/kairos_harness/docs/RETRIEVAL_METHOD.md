@@ -2,19 +2,22 @@
 schema = "kairos-context/v1"
 id = "KAIROS_RETRIEVAL_METHOD"
 type = "documentation"
-revision = 2
+revision = 4
 state = "active"
 authority = "operating_contract"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_RETRIEVAL_METHOD"
-updated_at = "2026-10-30T01:33:38Z"
-capsule = "Decision procedure for choosing metadata search, graph, exact source search, hop depth, source escalation and confidence boundaries."
+updated_at = "2026-11-07T23:46:36Z"
+capsule = "Select bounded Search and Graph operations within mandatory action preflight; distinguish routing, evidence, missing graph data and retrieval-quality claims; exact source inspection has hash-bound complete-line pagination."
 claim_boundary = "This framework source owns the procedure and rules it states; it does not prove live project state, project outcomes, or facts outside its declared scope."
 entities = ["KAIROS", "KAIROS_RETRIEVAL_METHOD"]
 facets = ["retrieval", "search", "graph", "source-escalation"]
 criteria = []
 does_not_answer = ["live project state", "project-specific execution outcome"]
 distribution_role = "current_authority"
+template_source = "kairos/kairos_harness/kairos/templates.py::render_document"
+template_source_sha256 = "e8980f750caf167b930c91ab26b68058282fe65a90a308267d2aa789c92c7364"
+template_variant = "compact-context-index"
 
 [[answers]]
 intent = "retrieval"
@@ -31,29 +34,31 @@ intent = "search"
 question = "What should not be sent to KAIROS section search?"
 target = "s-2-never-send-a-counting-question-to-search"
 
+[refs]
+format = "[ref:kairos/kairos_harness/docs/CONTEXT_HEADER_SPEC.md#s-required-metadata|id:KAIROS_CONTEXT_HEADER_SPEC|v:dynamic|rel:requires|tags:format|src:framework]"
+loop_preflight = "[ref:docs/LLM_LOOP_GOVERNANCE_INDEX.md#s-preflight|id:WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX|v:dynamic|rel:requires|tags:retrieval,authority|src:framework]"
+
 [[search_contract]]
 query = "When should I use depth, breadth, breathe, work or verify search modes?"
 expected = "KAIROS_RETRIEVAL_METHOD#s-1-decision-table"
 required_top_k = 1
-
-[refs]
 +++
 # Retrieval method — how to find context without wasting it
 
 ## CONTEXT INDEX
 
-- [Overview](#s-overview)
-- [1. Decision table](#s-1-decision-table)
-- [2. Never send a counting question to search](#s-2-never-send-a-counting-question-to-search)
-- [3. Name an identifier only when it is rare](#s-3-name-an-identifier-only-when-it-is-rare)
-- [4. An exact string in files is rg's question](#s-4-an-exact-string-in-files-is-rg-s-question)
-- [5. One hop is cheap anywhere; two hops only in the graph](#s-5-one-hop-is-cheap-anywhere-two-hops-only-in-the-graph)
-- [6. The source escalation is a fixed three-step chain](#s-6-the-source-escalation-is-a-fixed-three-step-chain)
-- [7. inspection_root is a wall, not a preference](#s-7-inspection-root-is-a-wall-not-a-preference)
-- [8. Reading an empty result](#s-8-reading-an-empty-result)
-- [9. Anti-patterns](#s-9-anti-patterns)
-- [10. Confidence of each claim](#s-10-confidence-of-each-claim)
-- [Related](#s-related)
+- [`s-overview`](#s-overview) — **Read this before your first retrieval call in a session.** It is a decision procedure,
+- [`s-1-decision-table`](#s-1-decision-table) — Classify the question inside mandatory Search-and-Graph preflight; use each native surface for its actual capability.
+- [`s-2-never-send-a-counting-question-to-search`](#s-2-never-send-a-counting-question-to-search) — search returns ranked sections. It has no aggregate. It cannot answer "how many".
+- [`s-3-name-an-identifier-only-when-it-is-rare`](#s-3-name-an-identifier-only-when-it-is-rare) — This is the least obvious rule and the one that costs the most when violated.
+- [`s-4-an-exact-string-in-files-is-rg-s-question`](#s-4-an-exact-string-in-files-is-rg-s-question) — Locating the single document that defines a rare qualified symbol:
+- [`s-5-one-hop-is-cheap-anywhere-two-hops-only-in-the-graph`](#s-5-one-hop-is-cheap-anywhere-two-hops-only-in-the-graph) — Neighbourhood of one header file:
+- [`s-6-the-source-escalation-is-a-fixed-three-step-chain`](#s-6-the-source-escalation-is-a-fixed-three-step-chain) — Three things that will cost you a retry:
+- [`s-7-inspection-root-is-a-wall-not-a-preference`](#s-7-inspection-root-is-a-wall-not-a-preference) — KAIROS reads only what is promoted, and source-permit reaches only inside
+- [`s-8-reading-an-empty-result`](#s-8-reading-an-empty-result) — An empty result is **not** automatically a finding. --node, --asset and --predicate
+- [`s-9-anti-patterns`](#s-9-anti-patterns) — | Do not | Because | Instead |
+- [`s-10-confidence-of-each-claim`](#s-10-confidence-of-each-claim) — | Claim | Basis |
+- [`s-related`](#s-related) — SEARCH_INDEX.md — what every surface returns, flag by flag
 
 <a id="s-overview"></a>
 ## Overview
@@ -70,12 +75,14 @@ at the end; the rules come first because you need them first.
 
 ---
 
+Both Search and Graph are mandatory before each substantive initialized-project action. [ref:docs/LLM_LOOP_GOVERNANCE_INDEX.md#s-preflight|id:WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX|v:dynamic|rel:requires|tags:preflight|src:framework] owns order and bootstrap boundaries. This method selects correct operations inside the pair, not an exemption from retrieval.
+
 <a id="s-1-decision-table"></a>
 ## 1. Decision table
 
-> Capsule: Classify the question, then run the row. Do not start with search by default.
+> Capsule: Classify the question inside mandatory Search-and-Graph preflight; use each native surface for its actual capability.
 
-Classify the question, then run the row. Do not start with `search` by default.
+Classify the question within mandatory Search-and-Graph preflight. Search locates prose authority; Graph supplies its bounded identity, relation or aggregate operation.
 
 | Your question | Surface | Cost | Rule |
 |---|---|---:|---|
@@ -246,6 +253,14 @@ Three things that will cost you a retry:
 
 ---
 
+Native full-line inspection keeps the existing limits: at most200 fragments per response, each at most500 Unicode characters. Matching lines longer than500 characters are delivered in successive fragments with zero-based column_start/column_end, line_characters and line_sha256. Character ranges are not raw-byte offsets. file_snapshot records each raw source SHA256, size and mtime; scope_sha256 binds those identities and the exact paths/patterns. Source identity is checked before and after the permitted read, including same-size/same-mtime drift.
+
+truncated reports an actual remaining fragment, rather than merely a full200-row page. When next_offset is not null, obtain another fresh source-permit with --offset <next_offset> --expected-scope-sha256 <previous-scope-sha256>, then consume it with source-search. A normal continuation needs a fresh Search routing receipt; narrow exceptions retain their existing restrictions and are not Guardian proof. A changed source or scope requires restarting at offset0; never concatenate pages from different hashes. Replay, missing continuation identity, invalid offsets and out-of-range pages are refused. Legacy permits lacking raw source hashes require fresh issuance; no coarse-snapshot adoption occurs.
+
+For an explicitly required full-document read use an exact file and pattern ^ so blank lines are represented. Continue through every returned page, verify contiguous line/column coverage and the unchanged source identity, and count the document as completely read only after next_offset=null. A nonmatching line is outside a selective regex result; that result is not a full-file read. UTF-8 decoding and split-line representation do not reproduce newline/container bytes; the raw-file SHA256 owns byte identity. Neither complete reading nor a stable hash proves semantic truth.
+
+CLI JSON output escapes Unicode losslessly, so a legacy Windows console encoding cannot lose the source response after its one-use permit has been consumed.
+
 <a id="s-7-inspection-root-is-a-wall-not-a-preference"></a>
 ## 7. inspection_root is a wall, not a preference
 
@@ -293,7 +308,7 @@ Only the second is evidence about the corpus. Never report the first as "not in 
 
 | Do not | Because | Instead |
 |---|---|---|
-| Start with `search` by default | It cannot count, cannot reach the filesystem, and is the most expensive locator | Classify with §1 first |
+| Use Search for every question type | It cannot count, cannot reach the filesystem, and is the most expensive locator | Classify with §1 first |
 | Put an exact document ID in a search query to *find* something | The exact-identifier bonus pins the entire result set to that one document — 10 sections of one file | Prose to find; the ID only to open a document you already chose |
 | Paste a symbol name into a query without checking `df` | At df ≥ 26 it costs 41 points of hit@1 and 4× the tokens | `--resolve` first, then §3 |
 | Loop `--artifact` to build a corpus total | 2,166× the cost of `--census` | `--census`, then `--inventory` |
@@ -322,6 +337,8 @@ own wording will do worse. The comparison between arms is fair; the absolute lev
 prose column is optimistic.
 
 ---
+
+Exact-question success is not general ranking/scaling acceptance. Use [ref:docs/CANONICAL_DOCUMENTS.md#s-retrieval-quality|id:KAIROS_CANONICAL_DOCUMENTS|v:dynamic|rel:requires|tags:retrieval-quality|src:framework] for distinct measures and held-out question requirements.
 
 <a id="s-related"></a>
 ## Related

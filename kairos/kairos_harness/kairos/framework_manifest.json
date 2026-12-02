@@ -1,11 +1,1013 @@
 {
   "authority_note": "Framework Markdown owns claims; this database is a hash-verified read-only retrieval projection.",
   "build_epoch": "2000-01-01T00:00:00Z",
-  "database_content_sha256": "32f881a85f4e2cf435afdc9e9b9a8688f3773febd91f9c773dcf781e4942eaf6",
+  "database_content_sha256": "2497540107068b45056b1ba8cba2d180d50fdd22e467d8e7e3e0c5715b78ac35",
   "database_file": "framework.db",
-  "database_sha256": "4496e094fff443788a46a78d00f873c1453a7d0cfbb0595a03722afa99170091",
+  "database_sha256": "012b9d7fb3062a754bd800be6714f52fd7b78597f5a4f1e729d1f07290885e81",
+  "declared_search_contracts": [
+    {
+      "actual": [
+        "KAIROS_PUBLIC_LANDING#s-current-entry",
+        "KAIROS_AGENT_ENTRYPOINT#s-start",
+        "WERKFADEN_QUARANTINED_SYNC_CORES#s-overview",
+        "KAIROS_AGENT_ENTRYPOINT#s-zero-guess",
+        "KAIROS_AGENT_ENTRYPOINT#s-loop"
+      ],
+      "artifact_id": "KAIROS_PUBLIC_LANDING",
+      "expected": "KAIROS_PUBLIC_LANDING#s-current-entry",
+      "path": ".github/README.md",
+      "query": "Where is the current public Werkfaden entrypoint?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_FRAMEWORK_RULES#s-overview"
+      ],
+      "artifact_id": "KAIROS_FRAMEWORK_RULES",
+      "expected": "KAIROS_FRAMEWORK_RULES#s-overview",
+      "path": "AGENTS.md",
+      "query": "How must an agent operate KAIROS?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_README#s-start-a-real-project"
+      ],
+      "artifact_id": "KAIROS_README",
+      "expected": "KAIROS_README#s-start-a-real-project",
+      "path": "README.md",
+      "query": "Wie starte ich ein neues Projekt mit Werkfaden?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_README#s-start-a-real-project"
+      ],
+      "artifact_id": "KAIROS_README",
+      "expected": "KAIROS_README#s-start-a-real-project",
+      "path": "README.md",
+      "query": "Wie beginnt man ein neues Projekt mit Werkfaden?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_README#s-overview"
+      ],
+      "artifact_id": "KAIROS_README",
+      "expected": "KAIROS_README#s-overview",
+      "path": "README.md",
+      "query": "How do I get started with KAIROS?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_ARCHITECTURE#s-overview"
+      ],
+      "artifact_id": "KAIROS_ARCHITECTURE",
+      "expected": "KAIROS_ARCHITECTURE#s-overview",
+      "path": "docs/ARCHITECTURE.md",
+      "query": "How is KAIROS architecturally organized?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_ARCHIVED_RELEASE_HISTORY#s-release-claims"
+      ],
+      "artifact_id": "KAIROS_ARCHIVED_RELEASE_HISTORY",
+      "expected": "KAIROS_ARCHIVED_RELEASE_HISTORY#s-release-claims",
+      "path": "docs/ARCHIVED_RELEASE_HISTORY.md",
+      "query": "Where are the historical alpha release notes archived?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_ARCHIVED_RELEASE_HISTORY#s-release-claims",
+        "KAIROS_PUBLIC_EVIDENCE_BASELINE#s-release-evidence",
+        "KAIROS_ARCHIVED_RELEASE_HISTORY#s-source-identities",
+        "KAIROS_PUBLIC_EVIDENCE_BASELINE#s-what-we-do-not-claim",
+        "KAIROS_PUBLIC_SOCIAL_DRAFTS#s-distribution-discipline"
+      ],
+      "artifact_id": "KAIROS_ARCHIVED_RELEASE_HISTORY",
+      "expected": "KAIROS_ARCHIVED_RELEASE_HISTORY#s-release-claims",
+      "path": "docs/ARCHIVED_RELEASE_HISTORY.md",
+      "query": "What did the historical alpha releases claim and where are their exact original records?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_ARCHIVED_RELEASE_HISTORY#s-obsolete-development-authority",
+        "KAIROS_ARCHIVED_RELEASE_HISTORY#s-retired-workflow-consumers",
+        "KAIROS_ARCHIVED_RELEASE_HISTORY#s-release-claims",
+        "KAIROS_ARCHIVED_RELEASE_HISTORY#s-source-identities",
+        "KAIROS_PUBLIC_ROLLOUT_HISTORY#s-repository-rename-completed"
+      ],
+      "artifact_id": "KAIROS_ARCHIVED_RELEASE_HISTORY",
+      "expected": "KAIROS_ARCHIVED_RELEASE_HISTORY#s-obsolete-development-authority",
+      "path": "docs/ARCHIVED_RELEASE_HISTORY.md",
+      "query": "Which old v3 development rules are obsolete for current framework work?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_ARCHIVED_RELEASE_HISTORY#s-retired-workflow-consumers",
+        "KAIROS_ARCHIVED_RELEASE_HISTORY#s-obsolete-development-authority",
+        "KAIROS_ARCHIVED_RELEASE_HISTORY#s-release-claims",
+        "KAIROS_ARCHIVED_RELEASE_HISTORY#s-source-identities",
+        "KAIROS_PUBLIC_EVIDENCE_BASELINE#s-what-we-can-point-to"
+      ],
+      "artifact_id": "KAIROS_ARCHIVED_RELEASE_HISTORY",
+      "expected": "KAIROS_ARCHIVED_RELEASE_HISTORY#s-retired-workflow-consumers",
+      "path": "docs/ARCHIVED_RELEASE_HISTORY.md",
+      "query": "Why were the old alpha and v3 release workflows retired from the neutral preview?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_CANONICAL_DOCUMENTS#s-overview"
+      ],
+      "artifact_id": "KAIROS_CANONICAL_DOCUMENTS",
+      "expected": "KAIROS_CANONICAL_DOCUMENTS#s-overview",
+      "path": "docs/CANONICAL_DOCUMENTS.md",
+      "query": "Which documents are canonical in KAIROS and what are their roles?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_CANONICAL_DOCUMENTS#s-render-templates"
+      ],
+      "artifact_id": "KAIROS_CANONICAL_DOCUMENTS",
+      "expected": "KAIROS_CANONICAL_DOCUMENTS#s-render-templates",
+      "path": "docs/CANONICAL_DOCUMENTS.md",
+      "query": "Which Markdown templates are render inputs rather than project evidence?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_CANONICAL_DOCUMENTS#s-task-document-lifecycle",
+        "KAIROS_CANONICAL_DOCUMENTS#s-template-admission",
+        "KAIROS_CANONICAL_DOCUMENTS#s-overview",
+        "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-requirements",
+        "KAIROS_CANONICAL_DOCUMENTS#s-render-templates"
+      ],
+      "artifact_id": "KAIROS_CANONICAL_DOCUMENTS",
+      "expected": "KAIROS_CANONICAL_DOCUMENTS#s-task-document-lifecycle",
+      "path": "docs/CANONICAL_DOCUMENTS.md",
+      "query": "Which task report bug and code documents must be maintained in every iteration?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_DATABASE_DYNAMICS#s-overview"
+      ],
+      "artifact_id": "KAIROS_DATABASE_DYNAMICS",
+      "expected": "KAIROS_DATABASE_DYNAMICS#s-overview",
+      "path": "docs/DATABASE_AND_DYNAMICS.md",
+      "query": "What is the role of SQLite in KAIROS?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_EXTERNAL_AUDIT_SCOPE#s-overview"
+      ],
+      "artifact_id": "KAIROS_EXTERNAL_AUDIT_SCOPE",
+      "expected": "KAIROS_EXTERNAL_AUDIT_SCOPE#s-overview",
+      "path": "docs/EXTERNAL_AUDIT_SCOPE.md",
+      "query": "How should a KAIROS release be externally audited?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_FRAMEWORK_BOOTSTRAP#s-before-project-intake"
+      ],
+      "artifact_id": "KAIROS_FRAMEWORK_BOOTSTRAP",
+      "expected": "KAIROS_FRAMEWORK_BOOTSTRAP#s-before-project-intake",
+      "path": "docs/FRAMEWORK_BOOTSTRAP.md",
+      "query": "How do I query KAIROS rules before a project workspace exists?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_FRAMEWORK_BOOTSTRAP#s-authority-boundary"
+      ],
+      "artifact_id": "KAIROS_FRAMEWORK_BOOTSTRAP",
+      "expected": "KAIROS_FRAMEWORK_BOOTSTRAP#s-authority-boundary",
+      "path": "docs/FRAMEWORK_BOOTSTRAP.md",
+      "query": "How are framework search contracts validated during index construction?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_KNOWN_LIMITATIONS#s-overview"
+      ],
+      "artifact_id": "KAIROS_KNOWN_LIMITATIONS",
+      "expected": "KAIROS_KNOWN_LIMITATIONS#s-overview",
+      "path": "docs/KNOWN_LIMITATIONS.md",
+      "query": "What are the current limitations of KAIROS?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-preflight",
+        "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-metadata",
+        "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-query",
+        "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-requirements",
+        "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-operation"
+      ],
+      "artifact_id": "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX",
+      "expected": "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-preflight",
+      "path": "docs/LLM_LOOP_GOVERNANCE_INDEX.md",
+      "query": "Which rules and sources must an LLM check before each Werkfaden action?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-loop",
+        "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-full-verification",
+        "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-context",
+        "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-metadata",
+        "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-retention"
+      ],
+      "artifact_id": "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX",
+      "expected": "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-loop",
+      "path": "docs/LLM_LOOP_GOVERNANCE_INDEX.md",
+      "query": "What is the complete Werkfaden requirements to verification loop?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_LOOP_PROCEDURE#s-overview"
+      ],
+      "artifact_id": "KAIROS_LOOP_PROCEDURE",
+      "expected": "KAIROS_LOOP_PROCEDURE#s-overview",
+      "path": "docs/LOOP_PROCEDURE.md",
+      "query": "What is the KAIROS loop procedure?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_OPERATING_MODEL#s-overview"
+      ],
+      "artifact_id": "KAIROS_OPERATING_MODEL",
+      "expected": "KAIROS_OPERATING_MODEL#s-overview",
+      "path": "docs/OPERATING_MODEL.md",
+      "query": "What is the KAIROS operating model?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_PORTABILITY_SCOPE#s-included"
+      ],
+      "artifact_id": "KAIROS_PORTABILITY_SCOPE",
+      "expected": "KAIROS_PORTABILITY_SCOPE#s-included",
+      "path": "docs/PORTABILITY_SCOPE.md",
+      "query": "What is included in the portable KAIROS framework?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_PROJECT_KICKSTART#s-1-project-intent-precedes-code-discovery"
+      ],
+      "artifact_id": "KAIROS_PROJECT_KICKSTART",
+      "expected": "KAIROS_PROJECT_KICKSTART#s-1-project-intent-precedes-code-discovery",
+      "path": "docs/PROJECT_KICKSTART.md",
+      "query": "How do I initialize an existing C++ project with KAIROS?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_UNIVERSAL_ONBOARDING#s-cold-onboarding"
+      ],
+      "artifact_id": "KAIROS_UNIVERSAL_ONBOARDING",
+      "expected": "KAIROS_UNIVERSAL_ONBOARDING#s-cold-onboarding",
+      "path": "docs/UNIVERSAL_ONBOARDING.md",
+      "query": "How do I onboard an arbitrary existing codebase into KAIROS?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_UNIVERSAL_ONBOARDING#s-single-mutation-boundary"
+      ],
+      "artifact_id": "KAIROS_UNIVERSAL_ONBOARDING",
+      "expected": "KAIROS_UNIVERSAL_ONBOARDING#s-single-mutation-boundary",
+      "path": "docs/UNIVERSAL_ONBOARDING.md",
+      "query": "After KAIROS seals a project, what is allowed to modify source code or Markdown?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_UNIVERSAL_ONBOARDING#s-source-set-transactions"
+      ],
+      "artifact_id": "KAIROS_UNIVERSAL_ONBOARDING",
+      "expected": "KAIROS_UNIVERSAL_ONBOARDING#s-source-set-transactions",
+      "path": "docs/UNIVERSAL_ONBOARDING.md",
+      "query": "How do I create delete or rename governed source files after seal?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_WORKSHOP#s-overview"
+      ],
+      "artifact_id": "KAIROS_WORKSHOP",
+      "expected": "KAIROS_WORKSHOP#s-overview",
+      "path": "docs/WORKSHOP.md",
+      "query": "How do I modify governed code through the KAIROS Workshop?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_WORKSHOP#s-semantic-context-transactions"
+      ],
+      "artifact_id": "KAIROS_WORKSHOP",
+      "expected": "KAIROS_WORKSHOP#s-semantic-context-transactions",
+      "path": "docs/WORKSHOP.md",
+      "query": "How do I update Markdown context together with a code patch?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_WORKSHOP#s-metadata-aftercheck"
+      ],
+      "artifact_id": "KAIROS_WORKSHOP",
+      "expected": "KAIROS_WORKSHOP#s-metadata-aftercheck",
+      "path": "docs/WORKSHOP.md",
+      "query": "How must I check metadata before applying a source patch?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_WORKSHOP#s-framework-document-authority"
+      ],
+      "artifact_id": "KAIROS_WORKSHOP",
+      "expected": "KAIROS_WORKSHOP#s-framework-document-authority",
+      "path": "docs/WORKSHOP.md",
+      "query": "How do I admit and maintain framework Markdown and its separate search database through Workshop?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_WORKSHOP#s-transaction-evidence"
+      ],
+      "artifact_id": "KAIROS_WORKSHOP",
+      "expected": "KAIROS_WORKSHOP#s-transaction-evidence",
+      "path": "docs/WORKSHOP.md",
+      "query": "What is the canonical method for Workshop transaction documentation?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_WORKSHOP#s-transaction-evidence"
+      ],
+      "artifact_id": "KAIROS_WORKSHOP",
+      "expected": "KAIROS_WORKSHOP#s-transaction-evidence",
+      "path": "docs/WORKSHOP.md",
+      "query": "How do I correct a historical recycling reason without changing permissions?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_BRAND_IDENTITY#s-identity",
+        "KAIROS_BRAND_IDENTITY#s-screening-actually-performed",
+        "KAIROS_BRAND_IDENTITY#s-compatibility-boundary",
+        "KAIROS_BRAND_IDENTITY#s-why-not-keep-kairos",
+        "KAIROS_BRAND_IDENTITY#s-voice-and-recognition"
+      ],
+      "artifact_id": "KAIROS_BRAND_IDENTITY",
+      "expected": "KAIROS_BRAND_IDENTITY#s-identity",
+      "path": "docs/growth/BRAND.md",
+      "query": "Which public identity and attribution were selected for Werkfaden?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_PUBLIC_EVIDENCE_BASELINE#s-what-we-can-point-to",
+        "KAIROS_PUBLIC_EVIDENCE_BASELINE#s-what-we-do-not-claim",
+        "KAIROS_PUBLIC_EVIDENCE_BASELINE#s-release-evidence",
+        "KAIROS_PUBLIC_EVIDENCE_BASELINE#s-licensing-and-attribution",
+        "KAIROS_ARCHIVED_RELEASE_HISTORY#s-retired-workflow-consumers"
+      ],
+      "artifact_id": "KAIROS_PUBLIC_EVIDENCE_BASELINE",
+      "expected": "KAIROS_PUBLIC_EVIDENCE_BASELINE#s-what-we-can-point-to",
+      "path": "docs/growth/EVIDENCE.md",
+      "query": "Which claims were recorded for the historical alpha.6 evidence baseline?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_PUBLIC_ROLLOUT_HISTORY#s-first-objective",
+        "KAIROS_PUBLIC_ROLLOUT_HISTORY#s-experiment-register",
+        "KAIROS_PUBLIC_ROLLOUT_HISTORY#s-next-asset-show-the-search-not-the-rename",
+        "KAIROS_PUBLIC_ROLLOUT_HISTORY#s-founder-marketing-tasks",
+        "KAIROS_PUBLIC_ROLLOUT_HISTORY#s-repository-rename-completed"
+      ],
+      "artifact_id": "KAIROS_PUBLIC_ROLLOUT_HISTORY",
+      "expected": "KAIROS_PUBLIC_ROLLOUT_HISTORY#s-first-objective",
+      "path": "docs/growth/ROLLOUT.md",
+      "query": "What does the historical Werkfaden rollout ledger record?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_PUBLIC_SOCIAL_DRAFTS#s-x-launch-post",
+        "KAIROS_PUBLIC_SOCIAL_DRAFTS#s-profile-copy",
+        "KAIROS_PUBLIC_SOCIAL_DRAFTS#s-bluesky-launch-post",
+        "KAIROS_PUBLIC_SOCIAL_DRAFTS#s-screenshot-and-recording-brief",
+        "KAIROS_PUBLIC_SOCIAL_DRAFTS#s-distribution-discipline"
+      ],
+      "artifact_id": "KAIROS_PUBLIC_SOCIAL_DRAFTS",
+      "expected": "KAIROS_PUBLIC_SOCIAL_DRAFTS#s-x-launch-post",
+      "path": "docs/growth/SOCIAL.md",
+      "query": "Where are the historical social drafts and their publication limits?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_PUBLIC_START_HERE#s-1-use-the-current-framework-preview",
+        "KAIROS_AGENT_ENTRYPOINT#s-start",
+        "KAIROS_STARTER_ARCHITECTURE#s-kickoff",
+        "KAIROS_PUBLIC_START_HERE#s-5-report-the-first-point-of-friction",
+        "KAIROS_BRAND_IDENTITY#s-compatibility-boundary"
+      ],
+      "artifact_id": "KAIROS_PUBLIC_START_HERE",
+      "expected": "KAIROS_PUBLIC_START_HERE#s-1-use-the-current-framework-preview",
+      "path": "docs/growth/START_HERE.md",
+      "query": "How does a new user start with Werkfaden and a fresh project workspace?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_PUBLIC_START_HERE#s-2-establish-intent-before-project-work",
+        "KAIROS_PROJECT_KICKSTART#s-handoff-to-synchronized-development",
+        "KAIROS_PROJECT_KICKSTART#s-ground-truth-contract",
+        "KAIROS_PROJECT_KICKSTART#s-1-project-intent-precedes-code-discovery",
+        "KAIROS_PROJECT_KICKSTART#s-continuing-after-the-first-baseline"
+      ],
+      "artifact_id": "KAIROS_PUBLIC_START_HERE",
+      "expected": "KAIROS_PUBLIC_START_HERE#s-2-establish-intent-before-project-work",
+      "path": "docs/growth/START_HERE.md",
+      "query": "What must be reviewed before first project intake?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_HARNESS_ENTRY#s-requirements",
+        "KAIROS_STARTER_ARCHITECTURE#s-placement",
+        "KAIROS_STARTER_ARCHITECTURE#s-entry",
+        "KAIROS_OPERATIONS#s-session-entry",
+        "KAIROS_TX_RECYCLING#s-supported-catch-up-sequence"
+      ],
+      "artifact_id": "KAIROS_HARNESS_ENTRY",
+      "expected": "KAIROS_HARNESS_ENTRY#s-requirements",
+      "path": "kairos/kairos_harness/README.md",
+      "query": "How should a new project enter the KAIROS harness safely?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_HARNESS_ENTRY#s-requirements"
+      ],
+      "artifact_id": "KAIROS_HARNESS_ENTRY",
+      "expected": "KAIROS_HARNESS_ENTRY#s-requirements",
+      "path": "kairos/kairos_harness/README.md",
+      "query": "Which SQLite versions support bounded planner maintenance?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_CONTEXT_HEADER_SPEC#s-section-contract"
+      ],
+      "artifact_id": "KAIROS_CONTEXT_HEADER_SPEC",
+      "expected": "KAIROS_CONTEXT_HEADER_SPEC#s-section-contract",
+      "path": "kairos/kairos_harness/docs/CONTEXT_HEADER_SPEC.md",
+      "query": "How should generated summaries handle literal code evidence?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_CONTEXT_HEADER_SPEC#s-required-metadata"
+      ],
+      "artifact_id": "KAIROS_CONTEXT_HEADER_SPEC",
+      "expected": "KAIROS_CONTEXT_HEADER_SPEC#s-required-metadata",
+      "path": "kairos/kairos_harness/docs/CONTEXT_HEADER_SPEC.md",
+      "query": "What metadata must a KAIROS context header contain?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_CONTEXT_HEADER_SPEC#s-search-contract"
+      ],
+      "artifact_id": "KAIROS_CONTEXT_HEADER_SPEC",
+      "expected": "KAIROS_CONTEXT_HEADER_SPEC#s-search-contract",
+      "path": "kairos/kairos_harness/docs/CONTEXT_HEADER_SPEC.md",
+      "query": "How does a report accept a criterion against the current goal contract?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_INGESTED_DOCUMENT_SPEC#s-the-two-step-transfer"
+      ],
+      "artifact_id": "KAIROS_INGESTED_DOCUMENT_SPEC",
+      "expected": "KAIROS_INGESTED_DOCUMENT_SPEC#s-the-two-step-transfer",
+      "path": "kairos/kairos_harness/docs/INGESTED_DOCUMENT_SPEC.md",
+      "query": "How does KAIROS ingest an external structured document?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_LLM_OPERATING_CONTRACT#s-mandatory-rules"
+      ],
+      "artifact_id": "KAIROS_LLM_OPERATING_CONTRACT",
+      "expected": "KAIROS_LLM_OPERATING_CONTRACT#s-mandatory-rules",
+      "path": "kairos/kairos_harness/docs/LLM_OPERATING_CONTRACT.md",
+      "query": "What are the mandatory rules for an LLM using KAIROS?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_OPERATIONS#s-session-entry"
+      ],
+      "artifact_id": "KAIROS_OPERATIONS",
+      "expected": "KAIROS_OPERATIONS#s-session-entry",
+      "path": "kairos/kairos_harness/docs/OPERATIONS.md",
+      "query": "How do I enter and operate a KAIROS session?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_OPERATIONS#s-task-closure-and-finalization",
+        "KAIROS_PROJECT_KICKSTART#s-1-project-intent-precedes-code-discovery",
+        "KAIROS_PROJECT_KICKSTART#s-overview",
+        "KAIROS_AGENT_ENTRYPOINT#s-start",
+        "KAIROS_PROJECT_KICKSTART#s-materialized-evidence"
+      ],
+      "artifact_id": "KAIROS_OPERATIONS",
+      "expected": "KAIROS_OPERATIONS#s-task-closure-and-finalization",
+      "path": "kairos/kairos_harness/docs/OPERATIONS.md",
+      "query": "How do supersede-task and reopen-task hand off a task without completing its criteria?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_OPERATIONS#s-task-closure-and-finalization",
+        "KAIROS_OPERATIONS#s-health-backup-and-restore",
+        "KAIROS_SYSTEM_SYNTHESIS#s-purpose",
+        "KAIROS_LLM_OPERATING_CONTRACT#s-context-policy",
+        "KAIROS_HARNESS_ENTRY#s-context-modes"
+      ],
+      "artifact_id": "KAIROS_OPERATIONS",
+      "expected": "KAIROS_OPERATIONS#s-task-closure-and-finalization",
+      "path": "kairos/kairos_harness/docs/OPERATIONS.md",
+      "query": "reopen-task",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_RETRIEVAL_METHOD#s-1-decision-table"
+      ],
+      "artifact_id": "KAIROS_RETRIEVAL_METHOD",
+      "expected": "KAIROS_RETRIEVAL_METHOD#s-1-decision-table",
+      "path": "kairos/kairos_harness/docs/RETRIEVAL_METHOD.md",
+      "query": "When should I use depth, breadth, breathe, work or verify search modes?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_SEARCH_INDEX#s-choosing-a-door"
+      ],
+      "artifact_id": "KAIROS_SEARCH_INDEX",
+      "expected": "KAIROS_SEARCH_INDEX#s-choosing-a-door",
+      "path": "kairos/kairos_harness/docs/SEARCH_INDEX.md",
+      "query": "How do I ask KAIROS for context?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_SYSTEM_SYNTHESIS#s-purpose"
+      ],
+      "artifact_id": "KAIROS_SYSTEM_SYNTHESIS",
+      "expected": "KAIROS_SYSTEM_SYNTHESIS#s-purpose",
+      "path": "kairos/kairos_harness/docs/SYSTEM_SYNTHESIS.md",
+      "query": "What is the current KAIROS system architecture?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_HARNESS_QUARANTINE_NOTICE#s-overview",
+        "KAIROS_WORKSHOP_QUARANTINE_NOTICE#s-overview",
+        "WERKFADEN_QUARANTINED_SYNC_CORES#s-overview",
+        "KAIROS_FRAMEWORK_RULES#s-fail-closed-boundaries",
+        "KAIROS_TX_RECYCLING#s-documentation-contract"
+      ],
+      "artifact_id": "KAIROS_HARNESS_QUARANTINE_NOTICE",
+      "expected": "KAIROS_HARNESS_QUARANTINE_NOTICE#s-overview",
+      "path": "kairos/kairos_harness/kairos/quarantine/README.md",
+      "query": "Why does the harness retain quarantined legacy source?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "WERKFADEN_JEV_TOMOGRAPHY#s-overview",
+        "WERKFADEN_JEV_TOMOGRAPHY#s-9-four-way-diagnostic-refinement-for-a-failed-atomic-obligatio",
+        "WERKFADEN_JEV_TOMOGRAPHY#s-8-patch-localization-children",
+        "WERKFADEN_JEV_TOMOGRAPHY#s-3-level-0-the-universal-patch-matrix",
+        "WERKFADEN_JEV_TOMOGRAPHY#s-10-owner-localization"
+      ],
+      "artifact_id": "WERKFADEN_JEV_TOMOGRAPHY",
+      "expected": "WERKFADEN_JEV_TOMOGRAPHY#s-overview",
+      "path": "review/ADAPTIVE_PATCH_TOMOGRAPHY.md",
+      "query": "How does adaptive patch tomography separate atomic propositions and evidence sufficiency?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "WERKFADEN_JEV_PORT_COMPARISON#s-overview",
+        "KAIROS_JEV_APPLY_POLICY#s-correct-usage",
+        "WERKFADEN_JEV_PORT_COMPARISON#s-fresh-publication",
+        "KAIROS_WORKSHOP_OPERATIONS#s-standalone-ai-review",
+        "KAIROS_WORKSHOP#s-standalone-ai-review"
+      ],
+      "artifact_id": "WERKFADEN_JEV_PORT_COMPARISON",
+      "expected": "WERKFADEN_JEV_PORT_COMPARISON#s-overview",
+      "path": "review/COMPARISON.md",
+      "query": "Which boundaries distinguish standalone review from Workshop Apply admission?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_REVIEW_METHOD_ENTRY#s-overview",
+        "WERKFADEN_EVIDENCE_BASED_AI_REVIEW#s-method",
+        "WERKFADEN_EVIDENCE_BASED_AI_REVIEW#s-atomicity",
+        "WERKFADEN_EVIDENCE_BASED_AI_REVIEW#s-delivery",
+        "WERKFADEN_EVIDENCE_BASED_AI_REVIEW#s-origin-coverage"
+      ],
+      "artifact_id": "KAIROS_REVIEW_METHOD_ENTRY",
+      "expected": "KAIROS_REVIEW_METHOD_ENTRY#s-overview",
+      "path": "review/HOW_TO_ASK_JEV.md",
+      "query": "Where is the canonical provider-neutral AI review method?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_REVIEW_METHOD_ENTRY#s-overview",
+        "WERKFADEN_EVIDENCE_BASED_AI_REVIEW#s-question-adequacy",
+        "WERKFADEN_JEV_TOMOGRAPHY#s-9-four-way-diagnostic-refinement-for-a-failed-atomic-obligatio",
+        "WERKFADEN_JEV_TOMOGRAPHY#s-8-patch-localization-children",
+        "WERKFADEN_JEV_PORT_VALIDATION#s-source-binding"
+      ],
+      "artifact_id": "KAIROS_REVIEW_METHOD_ENTRY",
+      "expected": "KAIROS_REVIEW_METHOD_ENTRY#s-overview",
+      "path": "review/HOW_TO_ASK_JEV.md",
+      "query": "Where are the how to JEV rules and their change obligation checks?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_JEV_APPLY_POLICY#s-correct-usage",
+        "KAIROS_JEV_APPLY_POLICY#s-transaction-lifecycle-and-retention",
+        "KAIROS_JEV_APPLY_POLICY#s-limitations-not-yet-secure-enough-for-production-release-autho",
+        "KAIROS_WORKSHOP_OPERATIONS#s-standalone-ai-review",
+        "KAIROS_WORKSHOP#s-standalone-ai-review"
+      ],
+      "artifact_id": "KAIROS_JEV_APPLY_POLICY",
+      "expected": "KAIROS_JEV_APPLY_POLICY#s-correct-usage",
+      "path": "review/JEV_APPLY_POLICY.md",
+      "query": "How does the optional JEV Apply policy bind an exact Workshop candidate?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "WERKFADEN_JEV_REVIEW#s-overview",
+        "KAIROS_JEV_APPLY_POLICY#s-correct-usage",
+        "KAIROS_JEV_APPLY_POLICY#s-limitations-not-yet-secure-enough-for-production-release-autho",
+        "KAIROS_WORKSHOP_README#s-standalone-ai-review",
+        "KAIROS_WORKSHOP#s-standalone-ai-review"
+      ],
+      "artifact_id": "WERKFADEN_JEV_REVIEW",
+      "expected": "WERKFADEN_JEV_REVIEW#s-overview",
+      "path": "review/README.md",
+      "query": "Operate the standalone JEV submission workflow and understand its authority limits.",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "WERKFADEN_JEV_PORT_VALIDATION#s-overview",
+        "WERKFADEN_JEV_PORT_VALIDATION#s-source-binding",
+        "WERKFADEN_JEV_PORT_VALIDATION#s-ai-limits",
+        "KAIROS_ARCHIVED_RELEASE_HISTORY#s-retired-workflow-consumers",
+        "WERKFADEN_JEV_PORT_COMPARISON#s-fresh-publication"
+      ],
+      "artifact_id": "WERKFADEN_JEV_PORT_VALIDATION",
+      "expected": "WERKFADEN_JEV_PORT_VALIDATION#s-overview",
+      "path": "review/VALIDATION.md",
+      "query": "What validation was recorded for the historical JEV publication port on 2026-10-24?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_INVESTIGATION_GUARDIAN#s-control-plane-rule",
+        "KAIROS_HYPOTHESIS_TO_PATCH_LOOP#s-hypothesis",
+        "KAIROS_INVESTIGATION_GUARDIAN#s-patch-completion",
+        "KAIROS_INVESTIGATION_GUARDIAN#s-patch-session-not-transaction",
+        "KAIROS_HYPOTHESIS_TO_PATCH_LOOP#s-patch-session"
+      ],
+      "artifact_id": "KAIROS_INVESTIGATION_GUARDIAN",
+      "expected": "KAIROS_INVESTIGATION_GUARDIAN#s-control-plane-rule",
+      "path": "workshop/GUARDIAN.md",
+      "query": "How does Guardian govern investigation and a verified patch session?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_GUARDIAN_AUDIT_HISTORY#s-remediation-rule",
+        "KAIROS_GUARDIAN_AUDIT_HISTORY#s-explicit-non-claims",
+        "KAIROS_GUARDIAN_AUDIT_HISTORY#s-disposition-by-audit-group",
+        "KAIROS_EXTERNAL_AUDIT_SCOPE#s-reproducible-external-project-check",
+        "WERKFADEN_QUARANTINED_SYNC_CORES#s-overview"
+      ],
+      "artifact_id": "KAIROS_GUARDIAN_AUDIT_HISTORY",
+      "expected": "KAIROS_GUARDIAN_AUDIT_HISTORY#s-remediation-rule",
+      "path": "workshop/GUARDIAN_AUDIT_REMEDIATION.md",
+      "query": "How was the historical Guardian v1 audit classified and remediated?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_WORKSHOP_OPERATIONS#s-overview"
+      ],
+      "artifact_id": "KAIROS_WORKSHOP_OPERATIONS",
+      "expected": "KAIROS_WORKSHOP_OPERATIONS#s-overview",
+      "path": "workshop/OPERATIONS.md",
+      "query": "What is the operational sequence for a Workshop transaction?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_WORKSHOP_README#s-overview"
+      ],
+      "artifact_id": "KAIROS_WORKSHOP_README",
+      "expected": "KAIROS_WORKSHOP_README#s-overview",
+      "path": "workshop/README.md",
+      "query": "What is the Runtime Sync Workshop?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_TX_RECYCLING#s-documentation-contract",
+        "KAIROS_TX_RECYCLING#s-pre-apply-orphans-and-recoveries",
+        "KAIROS_WORKSHOP_OPERATIONS#s-scratch-retention",
+        "KAIROS_TX_RECYCLING#s-still-out-of-scope",
+        "KAIROS_WORKSHOP_OPERATIONS#s-context-review"
+      ],
+      "artifact_id": "KAIROS_TX_RECYCLING",
+      "expected": "KAIROS_TX_RECYCLING#s-documentation-contract",
+      "path": "workshop/RECYCLING.md",
+      "query": "What information must survive retirement of historical Workshop environments?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_TX_RECYCLING#s-supported-catch-up-sequence",
+        "KAIROS_WORKSPACE_TOOLS#s-retention",
+        "KAIROS_HARNESS_ENTRY#s-requirements",
+        "KAIROS_TX_RECYCLING#s-paginated-review",
+        "KAIROS_INVESTIGATION_GUARDIAN#s-control-plane-rule"
+      ],
+      "artifact_id": "KAIROS_TX_RECYCLING",
+      "expected": "KAIROS_TX_RECYCLING#s-supported-catch-up-sequence",
+      "path": "workshop/RECYCLING.md",
+      "query": "How do I recycle old Workshop transactions safely?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_TX_RECYCLING#s-paginated-review",
+        "KAIROS_WORKSPACE_TOOLS#s-retention",
+        "KAIROS_TX_RECYCLING#s-supported-catch-up-sequence",
+        "KAIROS_WORKSPACE_TOOLS#s-patch",
+        "KAIROS_TX_RECYCLING#s-crash-safety"
+      ],
+      "artifact_id": "KAIROS_TX_RECYCLING",
+      "expected": "KAIROS_TX_RECYCLING#s-paginated-review",
+      "path": "workshop/RECYCLING.md",
+      "query": "How do I review more than 512 changed files without incomplete recycling clearance?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_TX_RECYCLING#s-crash-safety",
+        "KAIROS_AGENT_ENTRYPOINT#s-start",
+        "KAIROS_HYPOTHESIS_TO_PATCH_LOOP#s-preflight",
+        "KAIROS_TX_RECYCLING#s-supported-catch-up-sequence",
+        "KAIROS_TX_RECYCLING#s-paginated-review"
+      ],
+      "artifact_id": "KAIROS_TX_RECYCLING",
+      "expected": "KAIROS_TX_RECYCLING#s-crash-safety",
+      "path": "workshop/RECYCLING.md",
+      "query": "How does interrupted transaction compaction resume?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_TX_RECYCLING#s-documentation-contract",
+        "KAIROS_WORKSHOP_OPERATIONS#s-scratch-retention",
+        "KAIROS_JEV_APPLY_POLICY#s-transaction-lifecycle-and-retention",
+        "KAIROS_TX_RECYCLING#s-pre-apply-orphans-and-recoveries",
+        "KAIROS_TX_RECYCLING#s-still-out-of-scope"
+      ],
+      "artifact_id": "KAIROS_TX_RECYCLING",
+      "expected": "KAIROS_TX_RECYCLING#s-documentation-contract",
+      "path": "workshop/RECYCLING.md",
+      "query": "In what order are compact history implementation, budget activation and legacy retirement permitted?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_SECURITY_BOUNDARY#s-overview"
+      ],
+      "artifact_id": "KAIROS_SECURITY_BOUNDARY",
+      "expected": "KAIROS_SECURITY_BOUNDARY#s-overview",
+      "path": "workshop/SECURITY_BOUNDARY.md",
+      "query": "What security boundary does the KAIROS Workshop enforce?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_WORKSHOP_QUARANTINE_NOTICE#s-overview",
+        "WERKFADEN_QUARANTINED_SYNC_CORES#s-overview",
+        "KAIROS_TX_RECYCLING#s-documentation-contract",
+        "KAIROS_HARNESS_QUARANTINE_NOTICE#s-overview",
+        "KAIROS_TX_RECYCLING#s-supported-catch-up-sequence"
+      ],
+      "artifact_id": "KAIROS_WORKSHOP_QUARANTINE_NOTICE",
+      "expected": "KAIROS_WORKSHOP_QUARANTINE_NOTICE#s-overview",
+      "path": "workshop/quarantine/README.md",
+      "query": "Why does Workshop retain quarantined legacy source?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "WERKFADEN_QUARANTINED_SYNC_CORES#s-overview",
+        "KAIROS_GUARDIAN_AUDIT_HISTORY#s-disposition-by-audit-group",
+        "KAIROS_WORKSHOP_QUARANTINE_NOTICE#s-overview",
+        "KAIROS_HARNESS_QUARANTINE_NOTICE#s-overview",
+        "KAIROS_ARCHITECTURE#s-build-system-boundary"
+      ],
+      "artifact_id": "WERKFADEN_QUARANTINED_SYNC_CORES",
+      "expected": "WERKFADEN_QUARANTINED_SYNC_CORES#s-overview",
+      "path": "workshop/src/runtime_sync_workshop/quarantine/README.md",
+      "query": "Which synchronization core does the guarded Workshop engine load?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "WERKFADEN_EVIDENCE_BASED_AI_REVIEW#s-method"
+      ],
+      "artifact_id": "WERKFADEN_EVIDENCE_BASED_AI_REVIEW",
+      "expected": "WERKFADEN_EVIDENCE_BASED_AI_REVIEW#s-method",
+      "path": "workspace/docs/EVIDENCE_BASED_AI_REVIEW.md",
+      "query": "How should WERKFADEN perform evidence-based AI review?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "WERKFADEN_EVIDENCE_BASED_AI_REVIEW#s-two-lanes",
+        "WERKFADEN_EVIDENCE_BASED_AI_REVIEW#s-method",
+        "WERKFADEN_EVIDENCE_BASED_AI_REVIEW#s-atomicity"
+      ],
+      "artifact_id": "WERKFADEN_EVIDENCE_BASED_AI_REVIEW",
+      "expected": "WERKFADEN_EVIDENCE_BASED_AI_REVIEW#s-two-lanes",
+      "path": "workspace/docs/EVIDENCE_BASED_AI_REVIEW.md",
+      "query": "How are proposition support and evidence sufficiency kept separate?",
+      "required_top_k": 3
+    },
+    {
+      "actual": [
+        "WERKFADEN_EVIDENCE_BASED_AI_REVIEW#s-change-obligations",
+        "KAIROS_REVIEW_METHOD_ENTRY#s-overview",
+        "KAIROS_WORKSPACE_TOOLS#s-patch",
+        "WERKFADEN_EVIDENCE_BASED_AI_REVIEW#s-question-adequacy",
+        "KAIROS_JEV_APPLY_POLICY#s-correct-usage"
+      ],
+      "artifact_id": "WERKFADEN_EVIDENCE_BASED_AI_REVIEW",
+      "expected": "WERKFADEN_EVIDENCE_BASED_AI_REVIEW#s-change-obligations",
+      "path": "workspace/docs/EVIDENCE_BASED_AI_REVIEW.md",
+      "query": "How do I use JEV to review a code change?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_HYPOTHESIS_TO_PATCH_LOOP#s-loop",
+        "KAIROS_AGENT_ENTRYPOINT#s-start",
+        "KAIROS_HYPOTHESIS_TO_PATCH_LOOP#s-close",
+        "KAIROS_AGENT_ENTRYPOINT#s-loop",
+        "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-preflight"
+      ],
+      "artifact_id": "KAIROS_HYPOTHESIS_TO_PATCH_LOOP",
+      "expected": "KAIROS_HYPOTHESIS_TO_PATCH_LOOP#s-loop",
+      "path": "workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md",
+      "query": "What exact loop must an agent follow from a Human problem through a fresh run?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_STARTER_ARCHITECTURE#s-entry"
+      ],
+      "artifact_id": "KAIROS_STARTER_ARCHITECTURE",
+      "expected": "KAIROS_STARTER_ARCHITECTURE#s-entry",
+      "path": "workspace/docs/KAIROS_STARTER_ARCHITECTURE.md",
+      "query": "How is KAIROS organized and what should I read first?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_STARTER_ARCHITECTURE#s-placement"
+      ],
+      "artifact_id": "KAIROS_STARTER_ARCHITECTURE",
+      "expected": "KAIROS_STARTER_ARCHITECTURE#s-placement",
+      "path": "workspace/docs/KAIROS_STARTER_ARCHITECTURE.md",
+      "query": "Where should I put new KAIROS content?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_STARTER_ARCHITECTURE#s-kickoff"
+      ],
+      "artifact_id": "KAIROS_STARTER_ARCHITECTURE",
+      "expected": "KAIROS_STARTER_ARCHITECTURE#s-kickoff",
+      "path": "workspace/docs/KAIROS_STARTER_ARCHITECTURE.md",
+      "query": "How do I start a new project from the golden KAIROS template?",
+      "required_top_k": 1
+    },
+    {
+      "actual": [
+        "KAIROS_MEMORY_VERIFICATION_PROTOCOL#s-zero-guess",
+        "KAIROS_AGENT_ENTRYPOINT#s-zero-guess",
+        "KAIROS_MEMORY_VERIFICATION_PROTOCOL#s-stop-rules"
+      ],
+      "artifact_id": "KAIROS_MEMORY_VERIFICATION_PROTOCOL",
+      "expected": "KAIROS_MEMORY_VERIFICATION_PROTOCOL#s-zero-guess",
+      "path": "workspace/docs/MEMORY_VERIFICATION_PROTOCOL.md",
+      "query": "What must the agent do before making a project-specific guess or inference?",
+      "required_top_k": 3
+    },
+    {
+      "actual": [
+        "KAIROS_AGENT_ENTRYPOINT#s-start",
+        "KAIROS_PUBLIC_START_HERE#s-2-establish-intent-before-project-work",
+        "KAIROS_PUBLIC_START_HERE#s-4-seal-then-use-workshop",
+        "KAIROS_UNIVERSAL_ONBOARDING#s-cold-onboarding",
+        "KAIROS_PUBLIC_START_HERE#s-1-use-the-current-framework-preview"
+      ],
+      "artifact_id": "KAIROS_AGENT_ENTRYPOINT",
+      "expected": "KAIROS_AGENT_ENTRYPOINT#s-start",
+      "path": "workspace/docs/START_HERE_AGENT.md",
+      "query": "How must a fresh agent start work in this workspace?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_WORKSPACE_TOOLS#s-entry",
+        "KAIROS_WORKSPACE_TOOLS#s-history",
+        "KAIROS_WORKSPACE_TOOLS#s-parity",
+        "KAIROS_WORKSPACE_TOOLS#s-patch",
+        "KAIROS_WORKSPACE_TOOLS#s-maintenance"
+      ],
+      "artifact_id": "KAIROS_WORKSPACE_TOOLS",
+      "expected": "KAIROS_WORKSPACE_TOOLS#s-entry",
+      "path": "docs/KAIROS_WORKSPACE_TOOLS.md",
+      "query": "How do I choose a workspace tool?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_WORKSPACE_TOOLS#s-entry",
+        "KAIROS_AGENT_ENTRYPOINT#s-start",
+        "KAIROS_PUBLIC_EVIDENCE_BASELINE#s-what-we-can-point-to",
+        "KAIROS_PUBLIC_START_HERE#s-5-report-the-first-point-of-friction",
+        "KAIROS_FRAMEWORK_BOOTSTRAP#s-handoff-into-a-project"
+      ],
+      "artifact_id": "KAIROS_WORKSPACE_TOOLS",
+      "expected": "KAIROS_WORKSPACE_TOOLS#s-entry",
+      "path": "docs/KAIROS_WORKSPACE_TOOLS.md",
+      "query": "What is the workspace tool entry point?",
+      "required_top_k": 5
+    },
+    {
+      "actual": [
+        "KAIROS_CONTEXT_TOOLS#s-records",
+        "KAIROS_CONTEXT_TOOLS#s-publication",
+        "KAIROS_CONTEXT_TOOLS#s-orient",
+        "KAIROS_CONTEXT_TOOLS#s-retrieval",
+        "KAIROS_CONTEXT_TOOLS#s-governance"
+      ],
+      "artifact_id": "KAIROS_CONTEXT_TOOLS",
+      "expected": "KAIROS_CONTEXT_TOOLS#s-records",
+      "path": "docs/KAIROS_CONTEXT_TOOLS.md",
+      "query": "How do I document bounded work?",
+      "required_top_k": 5
+    }
+  ],
   "derived": true,
-  "document_count": 51,
+  "document_count": 52,
   "documents": [
     {
       "artifact_id": "KAIROS_PUBLIC_LANDING",
@@ -15,15 +1017,15 @@
     },
     {
       "artifact_id": "KAIROS_FRAMEWORK_RULES",
-      "content_sha256": "0b4cdee0d875f78ae9008b7736adec81d98cc2b20eaecb69b4d39dec3512eb62",
+      "content_sha256": "bbcaf8dbdddaf870600995870bcc45274c53d80ac35a017fad8ff5996d873288",
       "path": "AGENTS.md",
-      "sha256": "0b4cdee0d875f78ae9008b7736adec81d98cc2b20eaecb69b4d39dec3512eb62"
+      "sha256": "41657794a2d2025da00c3816d3da31fe19137c9f4f9f2ec13557c53dc3bc6207"
     },
     {
       "artifact_id": "KAIROS_README",
-      "content_sha256": "70abe2783c0f4c758a8fb34c89ef008c6392f530e436c0c3098786ec4490829f",
+      "content_sha256": "b570a3f2ddcb8ec38fa3c185dbf01ec66134a077fbb30175821879b0df82cd29",
       "path": "README.md",
-      "sha256": "70abe2783c0f4c758a8fb34c89ef008c6392f530e436c0c3098786ec4490829f"
+      "sha256": "b570a3f2ddcb8ec38fa3c185dbf01ec66134a077fbb30175821879b0df82cd29"
     },
     {
       "artifact_id": "KAIROS_ARCHITECTURE",
@@ -39,9 +1041,9 @@
     },
     {
       "artifact_id": "KAIROS_CANONICAL_DOCUMENTS",
-      "content_sha256": "58d76449549af777998b335e4b59936619d4f7893759164da643a60fcdc431fb",
+      "content_sha256": "f822487bfd3d223f56553d0f018cce0c609e92bd81bf80383d07e6914660d818",
       "path": "docs/CANONICAL_DOCUMENTS.md",
-      "sha256": "58d76449549af777998b335e4b59936619d4f7893759164da643a60fcdc431fb"
+      "sha256": "a47b50a37a603153dbab92a6948824afc3577eab7784f298e30d51b2158e7f43"
     },
     {
       "artifact_id": "KAIROS_DATABASE_DYNAMICS",
@@ -57,9 +1059,9 @@
     },
     {
       "artifact_id": "KAIROS_FRAMEWORK_BOOTSTRAP",
-      "content_sha256": "5ea3c85d57cb9b557984980cc4b5911afb7d4e8c93e974f5d84ce5d476c525a8",
+      "content_sha256": "37436a6d37671c3a29416d2d9cf8bbcc2be1de4b0a972fdef5bddc2db430dc30",
       "path": "docs/FRAMEWORK_BOOTSTRAP.md",
-      "sha256": "5ea3c85d57cb9b557984980cc4b5911afb7d4e8c93e974f5d84ce5d476c525a8"
+      "sha256": "37436a6d37671c3a29416d2d9cf8bbcc2be1de4b0a972fdef5bddc2db430dc30"
     },
     {
       "artifact_id": "KAIROS_KNOWN_LIMITATIONS",
@@ -68,16 +1070,22 @@
       "sha256": "fb9e21b25e548b27f52ed63d8bd98ae5726f097ae5dfd4da276ce630c9f994fa"
     },
     {
+      "artifact_id": "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX",
+      "content_sha256": "09eb2613fbec5c1a44a40d59628b878ede79665ea1cd7a57d586e36073aa20a8",
+      "path": "docs/LLM_LOOP_GOVERNANCE_INDEX.md",
+      "sha256": "2b11befa9a980330d6b7763007ecee3884fada54925c0251be465b5dcd6cd7d0"
+    },
+    {
       "artifact_id": "KAIROS_LOOP_PROCEDURE",
-      "content_sha256": "f517a48cbfcd0122ddbeabe1524e7fbbb94062f28c103b3d3827eb067e221c0b",
+      "content_sha256": "2a5827a82118f7d433439850d2b793c9fb4d61a7c9dd585a476c6b7fd342a6b4",
       "path": "docs/LOOP_PROCEDURE.md",
-      "sha256": "f517a48cbfcd0122ddbeabe1524e7fbbb94062f28c103b3d3827eb067e221c0b"
+      "sha256": "833b4a9d7d79578d7f725ec6391de2236d26796c5e389bbb8723994255a1cac0"
     },
     {
       "artifact_id": "KAIROS_OPERATING_MODEL",
-      "content_sha256": "04ff73df8980d63816053e159414828aeca55bed46cc613335f8facb4afe46d1",
+      "content_sha256": "e41b8a340b0642272352007620fbfb62cee062aff65db61282309207bd3b89de",
       "path": "docs/OPERATING_MODEL.md",
-      "sha256": "04ff73df8980d63816053e159414828aeca55bed46cc613335f8facb4afe46d1"
+      "sha256": "cd70b9b5d78445724a1ceb154fec1bdac054e962243d361f6a6906d90ef5510f"
     },
     {
       "artifact_id": "KAIROS_PORTABILITY_SCOPE",
@@ -87,21 +1095,21 @@
     },
     {
       "artifact_id": "KAIROS_PROJECT_KICKSTART",
-      "content_sha256": "2fed47a42e4b75ff557a420f95daca75faedd5cca5f8303d96d7725d389e04c2",
+      "content_sha256": "ef50b7bf0e290254e3ee2abab9fe69b81359c6a9f59dfa0836ccac12eb3dec84",
       "path": "docs/PROJECT_KICKSTART.md",
-      "sha256": "2fed47a42e4b75ff557a420f95daca75faedd5cca5f8303d96d7725d389e04c2"
+      "sha256": "bafc245307d54ad366f136b928ed1bc012b44d7a21ec3c7bbcdaa42dbc9e5e60"
     },
     {
       "artifact_id": "KAIROS_UNIVERSAL_ONBOARDING",
-      "content_sha256": "53b9af93d58a15516f81bb1d6bae1df0550f78facf9ad9726afd2ec70824ac69",
+      "content_sha256": "9518b471b97ac8a034300e058fed331def293bfb9aacbc973546534f27b2cb89",
       "path": "docs/UNIVERSAL_ONBOARDING.md",
-      "sha256": "53b9af93d58a15516f81bb1d6bae1df0550f78facf9ad9726afd2ec70824ac69"
+      "sha256": "5dee7822a9cadb3c8ba7bd6ff8361cac77171ef006c36f71b7a16c34626ba1cb"
     },
     {
       "artifact_id": "KAIROS_WORKSHOP",
-      "content_sha256": "30d07f8ba8720f6a53cb66ac2587b9f72d351337bdcc30aabc6b4cc13e721abe",
+      "content_sha256": "edf109748d9abc6f60bab41cf4391d49f5d4bc392e532a0f55ef22e0381a3cfd",
       "path": "docs/WORKSHOP.md",
-      "sha256": "30d07f8ba8720f6a53cb66ac2587b9f72d351337bdcc30aabc6b4cc13e721abe"
+      "sha256": "edf109748d9abc6f60bab41cf4391d49f5d4bc392e532a0f55ef22e0381a3cfd"
     },
     {
       "artifact_id": "KAIROS_BRAND_IDENTITY",
@@ -141,39 +1149,39 @@
     },
     {
       "artifact_id": "KAIROS_CONTEXT_HEADER_SPEC",
-      "content_sha256": "6cfa60091f9b9cc4a30a69077f6ef220a070774ca3ae7c91a311c5b7aa722d36",
+      "content_sha256": "46ed385429111aa256a4e3dd7ab0c40d260aa6081f02849fb835470c9881dfcb",
       "path": "kairos/kairos_harness/docs/CONTEXT_HEADER_SPEC.md",
-      "sha256": "6cfa60091f9b9cc4a30a69077f6ef220a070774ca3ae7c91a311c5b7aa722d36"
+      "sha256": "46ed385429111aa256a4e3dd7ab0c40d260aa6081f02849fb835470c9881dfcb"
     },
     {
       "artifact_id": "KAIROS_INGESTED_DOCUMENT_SPEC",
-      "content_sha256": "5c855e008c357820801327fbd8b036f806e195fa5201025476f727958b877fa0",
+      "content_sha256": "857d5841c9ce276aeea9ffca346da86204d2db6f8acb2c3cbaa25d584f82df7f",
       "path": "kairos/kairos_harness/docs/INGESTED_DOCUMENT_SPEC.md",
-      "sha256": "5c855e008c357820801327fbd8b036f806e195fa5201025476f727958b877fa0"
+      "sha256": "857d5841c9ce276aeea9ffca346da86204d2db6f8acb2c3cbaa25d584f82df7f"
     },
     {
       "artifact_id": "KAIROS_LLM_OPERATING_CONTRACT",
-      "content_sha256": "33b8001dcd658d665feab77b51d71afcd6a7cd5e8d4c3c183d8e0cd8f37cb463",
+      "content_sha256": "0e9928379eaea8ef4626ea2d3c280d037d2ebafee036eb117d39cdd27958b115",
       "path": "kairos/kairos_harness/docs/LLM_OPERATING_CONTRACT.md",
-      "sha256": "33b8001dcd658d665feab77b51d71afcd6a7cd5e8d4c3c183d8e0cd8f37cb463"
+      "sha256": "5a20434f7268ad5d3975213ee1460eeceb603f709196eb8d5d9e04ac37f73397"
     },
     {
       "artifact_id": "KAIROS_OPERATIONS",
-      "content_sha256": "65ae91956501f17181a547cc39cb5b894b14bfb00a02d30433e1383988043b02",
+      "content_sha256": "f56e5be6f482952fc3f9d73924edca081b67f39921777d150758edda0afff44d",
       "path": "kairos/kairos_harness/docs/OPERATIONS.md",
-      "sha256": "65ae91956501f17181a547cc39cb5b894b14bfb00a02d30433e1383988043b02"
+      "sha256": "2a53c4c281416d13b988787851fe2ec55e2c5d8aa83ab400ffce74fd838243a5"
     },
     {
       "artifact_id": "KAIROS_RETRIEVAL_METHOD",
-      "content_sha256": "53835c29fa3b9069ec060b1ccdaaeec5138d9f2aa74bca8469cd1413f2ccb56c",
+      "content_sha256": "f1a9ab3edddce18f92c4186ba06fd4fcd2e6a06ddf7f5a18d8b263376fe7a1e1",
       "path": "kairos/kairos_harness/docs/RETRIEVAL_METHOD.md",
-      "sha256": "53835c29fa3b9069ec060b1ccdaaeec5138d9f2aa74bca8469cd1413f2ccb56c"
+      "sha256": "c8eea311d718e9907f931258c8023904ea5d7455db70a7aa6a0f716537991f2c"
     },
     {
       "artifact_id": "KAIROS_SEARCH_INDEX",
-      "content_sha256": "eb19e53dd97658a91c431529a8ab9b4b2a4a59fe402eb3d751f96133f9313340",
+      "content_sha256": "a3cae61b539db6b0ec54493911c37c133e2364f89b963bd794d20a2928172487",
       "path": "kairos/kairos_harness/docs/SEARCH_INDEX.md",
-      "sha256": "eb19e53dd97658a91c431529a8ab9b4b2a4a59fe402eb3d751f96133f9313340"
+      "sha256": "9269880b6383803ae14b00dcf2a7f14b58332b5c7863b54df0c54a3177172319"
     },
     {
       "artifact_id": "KAIROS_SYSTEM_SYNTHESIS",
@@ -189,9 +1197,9 @@
     },
     {
       "artifact_id": "WERKFADEN_JEV_TOMOGRAPHY",
-      "content_sha256": "9ab69fe27dc2c6dd6182c81d2544177ba5ae3a1a08a4087c3e5f74b866b4aacc",
+      "content_sha256": "db5b2d307b70fd6f13da715ec6b17a4e22e4e8b26ed3a73267de5c16bb5b1b6c",
       "path": "review/ADAPTIVE_PATCH_TOMOGRAPHY.md",
-      "sha256": "9ab69fe27dc2c6dd6182c81d2544177ba5ae3a1a08a4087c3e5f74b866b4aacc"
+      "sha256": "82cf17d6aa5f63877d75a1f007204033993c9bc622b9c1e370d5e558019b2727"
     },
     {
       "artifact_id": "WERKFADEN_JEV_PORT_COMPARISON",
@@ -201,21 +1209,21 @@
     },
     {
       "artifact_id": "KAIROS_REVIEW_METHOD_ENTRY",
-      "content_sha256": "396281f0d4899bf172f55bf8ca271e233113c19a05358b165d26a89c6c4f8177",
+      "content_sha256": "5f25764cd663918428f1cbfc6ef0e3acad849a123256c6b62027144498a47a01",
       "path": "review/HOW_TO_ASK_JEV.md",
-      "sha256": "396281f0d4899bf172f55bf8ca271e233113c19a05358b165d26a89c6c4f8177"
+      "sha256": "5f25764cd663918428f1cbfc6ef0e3acad849a123256c6b62027144498a47a01"
     },
     {
       "artifact_id": "KAIROS_JEV_APPLY_POLICY",
-      "content_sha256": "c58f5a5edfc58dc7eb57513e97061a2a47c3df04a65b76fcd557aef1e8d72bb0",
+      "content_sha256": "33a45968ec82efe0d273b8140699dcd1467cc9a872365857d0f13b2d16b2c9fd",
       "path": "review/JEV_APPLY_POLICY.md",
-      "sha256": "c58f5a5edfc58dc7eb57513e97061a2a47c3df04a65b76fcd557aef1e8d72bb0"
+      "sha256": "abd7aed4483689c8b0387ca182e25271d59809a389f24654fb42b7325fc6553d"
     },
     {
       "artifact_id": "WERKFADEN_JEV_REVIEW",
-      "content_sha256": "24df4956d41c82b06f15fd1d20800d5ebcd2361130c8dba6327e16ed619d3437",
+      "content_sha256": "a8b26e7d5903e98e9a64e419635ea366cf2c1f431d941e67bb7a94b06fa5fe72",
       "path": "review/README.md",
-      "sha256": "24df4956d41c82b06f15fd1d20800d5ebcd2361130c8dba6327e16ed619d3437"
+      "sha256": "2eb577a22184603a7d4b6dd703a8a6f33f2ad8a2f9f08d9254983a88624cf6a9"
     },
     {
       "artifact_id": "WERKFADEN_JEV_PORT_VALIDATION",
@@ -225,9 +1233,9 @@
     },
     {
       "artifact_id": "KAIROS_INVESTIGATION_GUARDIAN",
-      "content_sha256": "4d73306cc927411f132f074485f2f58772dbc7200522634b016f4b995d225cb3",
+      "content_sha256": "b806ce0e2de2faacc26740f0821eb8c7ea43cbc1b27a2adf9dc54207516a8871",
       "path": "workshop/GUARDIAN.md",
-      "sha256": "4d73306cc927411f132f074485f2f58772dbc7200522634b016f4b995d225cb3"
+      "sha256": "f1dfa6c506327129c8eadf9efa96ba1bc014dd55e988062ec9d74523ea61c5ee"
     },
     {
       "artifact_id": "KAIROS_GUARDIAN_AUDIT_HISTORY",
@@ -237,21 +1245,21 @@
     },
     {
       "artifact_id": "KAIROS_WORKSHOP_OPERATIONS",
-      "content_sha256": "40554b4d0de89fd6ae1adb23707007ec6bcffb17d4cb961f6ddf4c727f0cad1c",
+      "content_sha256": "20219074e978b79efe66c8ec0628827b3ee74016e2652c084aea68f6702e18d2",
       "path": "workshop/OPERATIONS.md",
-      "sha256": "40554b4d0de89fd6ae1adb23707007ec6bcffb17d4cb961f6ddf4c727f0cad1c"
+      "sha256": "20219074e978b79efe66c8ec0628827b3ee74016e2652c084aea68f6702e18d2"
     },
     {
       "artifact_id": "KAIROS_WORKSHOP_README",
-      "content_sha256": "b6a8e14e6ea1d570126353ae95c133714d534d8799bb902e237e173ab3ec7899",
+      "content_sha256": "e785c35981e4ce96babdf762ea1cdc542aef8760c98abda159e0526f17256338",
       "path": "workshop/README.md",
-      "sha256": "b6a8e14e6ea1d570126353ae95c133714d534d8799bb902e237e173ab3ec7899"
+      "sha256": "8bed99327c730c1b3f17d0f642b052b8c78d5d3e8f29d2db4abf93181facf387"
     },
     {
       "artifact_id": "KAIROS_TX_RECYCLING",
-      "content_sha256": "65724fea9be54650d430f0e17b05d057061d505a51730f3fdd43844637eb7a30",
+      "content_sha256": "b3203e95303154ba0731a3b51b27e870033be59af2aedd3b1ea0b1734aa18e9e",
       "path": "workshop/RECYCLING.md",
-      "sha256": "65724fea9be54650d430f0e17b05d057061d505a51730f3fdd43844637eb7a30"
+      "sha256": "b3203e95303154ba0731a3b51b27e870033be59af2aedd3b1ea0b1734aa18e9e"
     },
     {
       "artifact_id": "KAIROS_SECURITY_BOUNDARY",
@@ -273,15 +1281,15 @@
     },
     {
       "artifact_id": "WERKFADEN_EVIDENCE_BASED_AI_REVIEW",
-      "content_sha256": "9f6f3cbe55bed9fa31605eda5eb5d888fef3c5322c366281620699d96e12ab0f",
+      "content_sha256": "6566d73e4ffe8d84921d3690d82cd7c1ceef0d9f845fb4ef5bb9c059a6e1f969",
       "path": "workspace/docs/EVIDENCE_BASED_AI_REVIEW.md",
-      "sha256": "9f6f3cbe55bed9fa31605eda5eb5d888fef3c5322c366281620699d96e12ab0f"
+      "sha256": "6566d73e4ffe8d84921d3690d82cd7c1ceef0d9f845fb4ef5bb9c059a6e1f969"
     },
     {
       "artifact_id": "KAIROS_HYPOTHESIS_TO_PATCH_LOOP",
-      "content_sha256": "54d4791ecd5253b0c63cdfdef068db639968ba9e87700a8019a45d9f10e21aff",
+      "content_sha256": "4fbbeb8354c11866b8f87268a28c20e051e631242b89e645234066ab53127fc5",
       "path": "workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md",
-      "sha256": "54d4791ecd5253b0c63cdfdef068db639968ba9e87700a8019a45d9f10e21aff"
+      "sha256": "e1c6fc0d953a650265469442ae7034024c8f9e3c3eef1a1d668fd7f0990aec45"
     },
     {
       "artifact_id": "KAIROS_STARTER_ARCHITECTURE",
@@ -291,15 +1299,15 @@
     },
     {
       "artifact_id": "KAIROS_MEMORY_VERIFICATION_PROTOCOL",
-      "content_sha256": "90c3a476126ca3abff7276ade3f1437c8ed961126ffb79cd7fc679cfd7fa85b9",
+      "content_sha256": "17b617a53b70b775086adedba4d6d61d533e7d3e58d5e58d7a036c22ecc0b0a2",
       "path": "workspace/docs/MEMORY_VERIFICATION_PROTOCOL.md",
-      "sha256": "90c3a476126ca3abff7276ade3f1437c8ed961126ffb79cd7fc679cfd7fa85b9"
+      "sha256": "273d4d14120b406129e30485ba3f68a625f604a00b66d77a3f623740357874e2"
     },
     {
       "artifact_id": "KAIROS_AGENT_ENTRYPOINT",
-      "content_sha256": "f3616780c63b62a930fece30bc801997fd01f1cb4bbbf53c2338a01c922965e6",
+      "content_sha256": "f5571e547965d4c6113c0f736d1140a534973122d32f7f7c4b812438b45da075",
       "path": "workspace/docs/START_HERE_AGENT.md",
-      "sha256": "f3616780c63b62a930fece30bc801997fd01f1cb4bbbf53c2338a01c922965e6"
+      "sha256": "17ae18ba466baefa4a7ee80b2fb9697de878baf1fc6b002bdadfb56122ebc67b"
     }
   ],
   "generated_documents": [
@@ -307,15 +1315,15 @@
       "artifact_id": "KAIROS_WORKSPACE_TOOLS",
       "authority": "routing",
       "path": "docs/KAIROS_WORKSPACE_TOOLS.md",
-      "sha256": "311564414e93cf0e14eebf3f971d95246ca0ac18a98ebbc0320103a46abc7e4f",
+      "sha256": "1e119b0ad90f4d720a4c1a4f4d409e23ce466f1ab2dbae54c577640cc4bf05f8",
       "source_bindings": [
         {
           "path": "kairos/kairos_harness/kairos/framework.py",
-          "sha256": "7a3d776fb8004196129ffd486abb6d32296801ab72bdf40f0aa5f7caaf261dc4"
+          "sha256": "bf054573b3a0eecf3a37906c9e9a0b89a12a2ccbe32fbc455ab95653294a353a"
         },
         {
           "path": "kairos/kairos_harness/kairos/query.py",
-          "sha256": "7720d93ac44c43252a563d9b24506620435c67a27c63089398a128e4923152db"
+          "sha256": "82b610b67168e9c124904a69ddb200b06f677dcae9ff1bea17e896329c60b9b9"
         },
         {
           "path": "kairos/kairos_harness/kairos/search.py",
@@ -331,19 +1339,19 @@
         },
         {
           "path": "workshop/src/runtime_sync_workshop/_cli_core_v1.py",
-          "sha256": "d37c60bb305cfcdfeacc997da7871b0bca57a407b4dda33faeb0bb0dec0c7aa6"
+          "sha256": "84dc20b286c6d442f82b2f6b5f6b1962340773674dbc369b67f0b61267c0a07a"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/_cli_implementation.py",
-          "sha256": "9e1ef92545420fcce0a7a96ce2027c6d411fe386b0ae0d42c41b5210f9b95d67"
+          "sha256": "acd60aaa5cad886b32af53f2d4b63a447f52f834bad8229195670988b93497b6"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/_core_apply.py",
-          "sha256": "a57771eeb22c7f829dd8779e40ff446aeaa784d2e1540df2ab877ec81094e2b4"
+          "sha256": "9bf6a9e7a58359b0d7cca552882c725ab1a315ebfd217f8a9dbee4b9a52d03ff"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/_core_checkout.py",
-          "sha256": "a885cd78d87a82f685c75f702a59689f0929cdc8deecff5e2a627d99d3b6bc06"
+          "sha256": "cec69ec0208726fb9c9acbc8902d67e3ddefd76df64edaf2930189626f5840b1"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/_core_contract.py",
@@ -351,39 +1359,39 @@
         },
         {
           "path": "workshop/src/runtime_sync_workshop/_core_metadata.py",
-          "sha256": "aa3e6eb811bd7889837deffc12ead719399b712a7a2ad33a1dd52e01cb1727e9"
+          "sha256": "2d317cc89010e7cdd5cd23bf498e7d65c391592d74692cc06909e8997c2e9f1b"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/_core_prepare.py",
-          "sha256": "e4e0345c5404d8b40464d3dcd83fbfb23432c279fb317874e7893ddff5bca8ef"
+          "sha256": "4ee92c2269085b6d5f72676403ddb9b0552d63b81aa347a3a469ce7797ed0a76"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/_core_recovery.py",
-          "sha256": "05820123e38312005488fa9644b5a943ff8c9ee40162bb0fdf3dd16715cb6edb"
+          "sha256": "3dfe9d0ddc8b41e094ac528da575f40cf776a0b0e5ce19198ea54777c2261bbf"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/_core_scientific.py",
-          "sha256": "a95e7509173f46ec4b351fbb8dd603564fe462632e912014f102c064135a310d"
+          "sha256": "ff668e3e5ae152c0a3ddd5830fa0bdf8977fa9d4e854c4393047bf23f1c7b837"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/_core_state.py",
-          "sha256": "2f26831869668c73cbe8e3944e32be41e2395efacf623b8e7af04a9fabc03343"
+          "sha256": "635c1db4ee96267bb7d75cb9ff6755b812edcd7976d360f38f148676b7fb431f"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/_core_verify.py",
-          "sha256": "c0a54d217bcefd831ee7ce3ce4423271b6c6f5e2aa3ff7a08e206daff0178bce"
+          "sha256": "a9466bfaf517819c35494799b6d37ae8968bf3209723df3ea6fc4f6047e16bf9"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/_engine_core_v1.py",
-          "sha256": "c78df9cb6ae08b9c1a8728c438b03cb734560e41b2cff83216ffa5ccc3431e97"
+          "sha256": "490c40ea4eb1fe927ed2938e6cf0a4653952bcc7b3cd0c1e4d54dd871d2ba5e3"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/_engine_implementation.py",
-          "sha256": "e74be9fc8b6f957ee81774bd6a7863f909443f1ae4b86605f6c98a4672046250"
+          "sha256": "285e881689247ab10cae1802945fe42a9c48e765e95704e02193919b2bc831b5"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/auxiliary.py",
-          "sha256": "655decf1ad9402fadf63e3dc80132873e846db3012ca2d52dbbb7e9bf93a3645"
+          "sha256": "5c3e12881a2d2d4e083eafc2ae751c363f67b96db66e66814d7aeeae029a3e2f"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/blueprint.py",
@@ -391,7 +1399,7 @@
         },
         {
           "path": "workshop/src/runtime_sync_workshop/cli.py",
-          "sha256": "42e103d0926686c3d0a10551d36e338a91b3414fb2b6d38a5fb01ff9d579625e"
+          "sha256": "08d042e27940de461f3500609e2bad4a0c8af91dc65fad4998e0e84759c9dde0"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/context_documents.py",
@@ -403,7 +1411,7 @@
         },
         {
           "path": "workshop/src/runtime_sync_workshop/engine.py",
-          "sha256": "bc3c7635c2eff4a2374cc2b086cc1b6a776583a498536b2b6b7775bf60beea10"
+          "sha256": "d296ea921b0f7162713864e1d36a05e2b67281f203b8988b4e3cc9139c76974c"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/guardian.py",
@@ -431,7 +1439,7 @@
         },
         {
           "path": "workshop/src/runtime_sync_workshop/guardian_receipts.py",
-          "sha256": "7308646fa54ffcc6bb01bc55c11c404f6f54b9cbf396ca60ce5f9c671e9b03fe"
+          "sha256": "1c3cf4ed87430b45c58f9b52e5788cb852ec16484c58d27da230d6739ebb227e"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/guardian_state.py",
@@ -455,7 +1463,7 @@
         },
         {
           "path": "workshop/src/runtime_sync_workshop/migration.py",
-          "sha256": "4cab68f2d28e27e59fad5e77bfef65b80fe1c5a47c878d62fb3ce82429e49150"
+          "sha256": "ffc9fd8069e553b51cbfa034493bb6552d5db798c5ec6c4550f3e34f04744614"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/repair.py",
@@ -467,27 +1475,27 @@
         },
         {
           "path": "workshop/src/runtime_sync_workshop/tx_documents.py",
-          "sha256": "e3c03f89bf4beaba43cfd630706aac3ead1774bfab6618e6bf8ee251896bff60"
+          "sha256": "7344cdca3a737ab7dbd6feca7588e34878ecd0ccab08695b36fb6e9a09d51d32"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/tx_lifecycle.py",
-          "sha256": "a8df329617a41e6b69d9d3e70e74900c90811f32bc006985eaa2efc194f0b82f"
+          "sha256": "5bb05b766a85849382161c510a68de3fc6f0929ad09054b405ed47da47bc674d"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/tx_recycling.py",
-          "sha256": "7e257ae76e3ff262a5249b50a02338bb90528a8ab49be3e176e3afe80b9ca1d2"
+          "sha256": "b13963f6d229bbd642aa2f37e7a95c43709c83abe5d002c16dee22acc9385d72"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/tx_retention.py",
-          "sha256": "877f2f170d085d528df756ce40bb234d0a6584fbabb223c8165ea09310226b24"
+          "sha256": "d5c4a5c33ce17fce17a1f9ba8c54a636b37dc4dc0f95fbe0d9ac5316c032d66b"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/universal_migration.py",
-          "sha256": "16a9a60da0d336fccfc77691fbddc965c370d4b4826fce30241423d9940c534c"
+          "sha256": "9669d752aeee6b64a8e8e6769e844498c86b7839221103ed9ec66e47882cdf86"
         },
         {
           "path": "workshop/src/runtime_sync_workshop/util.py",
-          "sha256": "88bdc6364a26dff3f50a3acf1eb79844cf7bb9d15b5d688ef060590fba40f121"
+          "sha256": "0e66508a929058e03cb3bf2820200499cfa50aea827c40d1990e1a06886dfe59"
         }
       ]
     },
@@ -495,15 +1503,15 @@
       "artifact_id": "KAIROS_CONTEXT_TOOLS",
       "authority": "routing",
       "path": "docs/KAIROS_CONTEXT_TOOLS.md",
-      "sha256": "7a31ab6df89b10aa0feafb725f48da49e753feb928f8a1719616bad50ff95526",
+      "sha256": "926eb92a22026328082ec08cce1059c5910690b8418f892a88899d0c4ebc985e",
       "source_bindings": [
         {
           "path": "kairos/kairos_harness/kairos/framework.py",
-          "sha256": "7a3d776fb8004196129ffd486abb6d32296801ab72bdf40f0aa5f7caaf261dc4"
+          "sha256": "bf054573b3a0eecf3a37906c9e9a0b89a12a2ccbe32fbc455ab95653294a353a"
         },
         {
           "path": "kairos/kairos_harness/kairos/query.py",
-          "sha256": "7720d93ac44c43252a563d9b24506620435c67a27c63089398a128e4923152db"
+          "sha256": "82b610b67168e9c124904a69ddb200b06f677dcae9ff1bea17e896329c60b9b9"
         },
         {
           "path": "kairos/kairos_harness/kairos/search.py",
@@ -511,7 +1519,7 @@
         },
         {
           "path": "kairos/kairos_harness/kairos/cli.py",
-          "sha256": "67f1af1c1974695dacb9d1d97ac155e701ab79faeb3d6a4b0f55cc3e453aa4f8"
+          "sha256": "410a5e8d15e9571a203bcd49b55c7b9860bac73c732ee6a4209ee7560a2c841d"
         }
       ]
     }
@@ -649,17 +1657,17 @@
     },
     {
       "artifact_id": "KAIROS_FRAMEWORK_RULES",
-      "content_sha256": "0b4cdee0d875f78ae9008b7736adec81d98cc2b20eaecb69b4d39dec3512eb62",
+      "content_sha256": "bbcaf8dbdddaf870600995870bcc45274c53d80ac35a017fad8ff5996d873288",
       "path": "AGENTS.md",
       "role": "current_authority",
-      "sha256": "0b4cdee0d875f78ae9008b7736adec81d98cc2b20eaecb69b4d39dec3512eb62"
+      "sha256": "41657794a2d2025da00c3816d3da31fe19137c9f4f9f2ec13557c53dc3bc6207"
     },
     {
       "artifact_id": "KAIROS_README",
-      "content_sha256": "70abe2783c0f4c758a8fb34c89ef008c6392f530e436c0c3098786ec4490829f",
+      "content_sha256": "b570a3f2ddcb8ec38fa3c185dbf01ec66134a077fbb30175821879b0df82cd29",
       "path": "README.md",
       "role": "current_authority",
-      "sha256": "70abe2783c0f4c758a8fb34c89ef008c6392f530e436c0c3098786ec4490829f"
+      "sha256": "b570a3f2ddcb8ec38fa3c185dbf01ec66134a077fbb30175821879b0df82cd29"
     },
     {
       "artifact_id": "KAIROS_ARCHITECTURE",
@@ -677,10 +1685,10 @@
     },
     {
       "artifact_id": "KAIROS_CANONICAL_DOCUMENTS",
-      "content_sha256": "58d76449549af777998b335e4b59936619d4f7893759164da643a60fcdc431fb",
+      "content_sha256": "f822487bfd3d223f56553d0f018cce0c609e92bd81bf80383d07e6914660d818",
       "path": "docs/CANONICAL_DOCUMENTS.md",
       "role": "current_authority",
-      "sha256": "58d76449549af777998b335e4b59936619d4f7893759164da643a60fcdc431fb"
+      "sha256": "a47b50a37a603153dbab92a6948824afc3577eab7784f298e30d51b2158e7f43"
     },
     {
       "artifact_id": "KAIROS_DATABASE_DYNAMICS",
@@ -698,10 +1706,10 @@
     },
     {
       "artifact_id": "KAIROS_FRAMEWORK_BOOTSTRAP",
-      "content_sha256": "5ea3c85d57cb9b557984980cc4b5911afb7d4e8c93e974f5d84ce5d476c525a8",
+      "content_sha256": "37436a6d37671c3a29416d2d9cf8bbcc2be1de4b0a972fdef5bddc2db430dc30",
       "path": "docs/FRAMEWORK_BOOTSTRAP.md",
       "role": "current_authority",
-      "sha256": "5ea3c85d57cb9b557984980cc4b5911afb7d4e8c93e974f5d84ce5d476c525a8"
+      "sha256": "37436a6d37671c3a29416d2d9cf8bbcc2be1de4b0a972fdef5bddc2db430dc30"
     },
     {
       "artifact_id": "KAIROS_KNOWN_LIMITATIONS",
@@ -711,18 +1719,25 @@
       "sha256": "fb9e21b25e548b27f52ed63d8bd98ae5726f097ae5dfd4da276ce630c9f994fa"
     },
     {
+      "artifact_id": "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX",
+      "content_sha256": "09eb2613fbec5c1a44a40d59628b878ede79665ea1cd7a57d586e36073aa20a8",
+      "path": "docs/LLM_LOOP_GOVERNANCE_INDEX.md",
+      "role": "navigation",
+      "sha256": "2b11befa9a980330d6b7763007ecee3884fada54925c0251be465b5dcd6cd7d0"
+    },
+    {
       "artifact_id": "KAIROS_LOOP_PROCEDURE",
-      "content_sha256": "f517a48cbfcd0122ddbeabe1524e7fbbb94062f28c103b3d3827eb067e221c0b",
+      "content_sha256": "2a5827a82118f7d433439850d2b793c9fb4d61a7c9dd585a476c6b7fd342a6b4",
       "path": "docs/LOOP_PROCEDURE.md",
       "role": "current_authority",
-      "sha256": "f517a48cbfcd0122ddbeabe1524e7fbbb94062f28c103b3d3827eb067e221c0b"
+      "sha256": "833b4a9d7d79578d7f725ec6391de2236d26796c5e389bbb8723994255a1cac0"
     },
     {
       "artifact_id": "KAIROS_OPERATING_MODEL",
-      "content_sha256": "04ff73df8980d63816053e159414828aeca55bed46cc613335f8facb4afe46d1",
+      "content_sha256": "e41b8a340b0642272352007620fbfb62cee062aff65db61282309207bd3b89de",
       "path": "docs/OPERATING_MODEL.md",
       "role": "current_authority",
-      "sha256": "04ff73df8980d63816053e159414828aeca55bed46cc613335f8facb4afe46d1"
+      "sha256": "cd70b9b5d78445724a1ceb154fec1bdac054e962243d361f6a6906d90ef5510f"
     },
     {
       "artifact_id": "KAIROS_PORTABILITY_SCOPE",
@@ -733,24 +1748,24 @@
     },
     {
       "artifact_id": "KAIROS_PROJECT_KICKSTART",
-      "content_sha256": "2fed47a42e4b75ff557a420f95daca75faedd5cca5f8303d96d7725d389e04c2",
+      "content_sha256": "ef50b7bf0e290254e3ee2abab9fe69b81359c6a9f59dfa0836ccac12eb3dec84",
       "path": "docs/PROJECT_KICKSTART.md",
       "role": "current_authority",
-      "sha256": "2fed47a42e4b75ff557a420f95daca75faedd5cca5f8303d96d7725d389e04c2"
+      "sha256": "bafc245307d54ad366f136b928ed1bc012b44d7a21ec3c7bbcdaa42dbc9e5e60"
     },
     {
       "artifact_id": "KAIROS_UNIVERSAL_ONBOARDING",
-      "content_sha256": "53b9af93d58a15516f81bb1d6bae1df0550f78facf9ad9726afd2ec70824ac69",
+      "content_sha256": "9518b471b97ac8a034300e058fed331def293bfb9aacbc973546534f27b2cb89",
       "path": "docs/UNIVERSAL_ONBOARDING.md",
       "role": "current_authority",
-      "sha256": "53b9af93d58a15516f81bb1d6bae1df0550f78facf9ad9726afd2ec70824ac69"
+      "sha256": "5dee7822a9cadb3c8ba7bd6ff8361cac77171ef006c36f71b7a16c34626ba1cb"
     },
     {
       "artifact_id": "KAIROS_WORKSHOP",
-      "content_sha256": "30d07f8ba8720f6a53cb66ac2587b9f72d351337bdcc30aabc6b4cc13e721abe",
+      "content_sha256": "edf109748d9abc6f60bab41cf4391d49f5d4bc392e532a0f55ef22e0381a3cfd",
       "path": "docs/WORKSHOP.md",
       "role": "current_authority",
-      "sha256": "30d07f8ba8720f6a53cb66ac2587b9f72d351337bdcc30aabc6b4cc13e721abe"
+      "sha256": "edf109748d9abc6f60bab41cf4391d49f5d4bc392e532a0f55ef22e0381a3cfd"
     },
     {
       "artifact_id": "KAIROS_BRAND_IDENTITY",
@@ -796,45 +1811,45 @@
     },
     {
       "artifact_id": "KAIROS_CONTEXT_HEADER_SPEC",
-      "content_sha256": "6cfa60091f9b9cc4a30a69077f6ef220a070774ca3ae7c91a311c5b7aa722d36",
+      "content_sha256": "46ed385429111aa256a4e3dd7ab0c40d260aa6081f02849fb835470c9881dfcb",
       "path": "kairos/kairos_harness/docs/CONTEXT_HEADER_SPEC.md",
       "role": "current_authority",
-      "sha256": "6cfa60091f9b9cc4a30a69077f6ef220a070774ca3ae7c91a311c5b7aa722d36"
+      "sha256": "46ed385429111aa256a4e3dd7ab0c40d260aa6081f02849fb835470c9881dfcb"
     },
     {
       "artifact_id": "KAIROS_INGESTED_DOCUMENT_SPEC",
-      "content_sha256": "5c855e008c357820801327fbd8b036f806e195fa5201025476f727958b877fa0",
+      "content_sha256": "857d5841c9ce276aeea9ffca346da86204d2db6f8acb2c3cbaa25d584f82df7f",
       "path": "kairos/kairos_harness/docs/INGESTED_DOCUMENT_SPEC.md",
       "role": "current_authority",
-      "sha256": "5c855e008c357820801327fbd8b036f806e195fa5201025476f727958b877fa0"
+      "sha256": "857d5841c9ce276aeea9ffca346da86204d2db6f8acb2c3cbaa25d584f82df7f"
     },
     {
       "artifact_id": "KAIROS_LLM_OPERATING_CONTRACT",
-      "content_sha256": "33b8001dcd658d665feab77b51d71afcd6a7cd5e8d4c3c183d8e0cd8f37cb463",
+      "content_sha256": "0e9928379eaea8ef4626ea2d3c280d037d2ebafee036eb117d39cdd27958b115",
       "path": "kairos/kairos_harness/docs/LLM_OPERATING_CONTRACT.md",
       "role": "current_authority",
-      "sha256": "33b8001dcd658d665feab77b51d71afcd6a7cd5e8d4c3c183d8e0cd8f37cb463"
+      "sha256": "5a20434f7268ad5d3975213ee1460eeceb603f709196eb8d5d9e04ac37f73397"
     },
     {
       "artifact_id": "KAIROS_OPERATIONS",
-      "content_sha256": "65ae91956501f17181a547cc39cb5b894b14bfb00a02d30433e1383988043b02",
+      "content_sha256": "f56e5be6f482952fc3f9d73924edca081b67f39921777d150758edda0afff44d",
       "path": "kairos/kairos_harness/docs/OPERATIONS.md",
       "role": "current_authority",
-      "sha256": "65ae91956501f17181a547cc39cb5b894b14bfb00a02d30433e1383988043b02"
+      "sha256": "2a53c4c281416d13b988787851fe2ec55e2c5d8aa83ab400ffce74fd838243a5"
     },
     {
       "artifact_id": "KAIROS_RETRIEVAL_METHOD",
-      "content_sha256": "53835c29fa3b9069ec060b1ccdaaeec5138d9f2aa74bca8469cd1413f2ccb56c",
+      "content_sha256": "f1a9ab3edddce18f92c4186ba06fd4fcd2e6a06ddf7f5a18d8b263376fe7a1e1",
       "path": "kairos/kairos_harness/docs/RETRIEVAL_METHOD.md",
       "role": "current_authority",
-      "sha256": "53835c29fa3b9069ec060b1ccdaaeec5138d9f2aa74bca8469cd1413f2ccb56c"
+      "sha256": "c8eea311d718e9907f931258c8023904ea5d7455db70a7aa6a0f716537991f2c"
     },
     {
       "artifact_id": "KAIROS_SEARCH_INDEX",
-      "content_sha256": "eb19e53dd97658a91c431529a8ab9b4b2a4a59fe402eb3d751f96133f9313340",
+      "content_sha256": "a3cae61b539db6b0ec54493911c37c133e2364f89b963bd794d20a2928172487",
       "path": "kairos/kairos_harness/docs/SEARCH_INDEX.md",
       "role": "current_authority",
-      "sha256": "eb19e53dd97658a91c431529a8ab9b4b2a4a59fe402eb3d751f96133f9313340"
+      "sha256": "9269880b6383803ae14b00dcf2a7f14b58332b5c7863b54df0c54a3177172319"
     },
     {
       "artifact_id": "KAIROS_SYSTEM_SYNTHESIS",
@@ -872,7 +1887,7 @@
       "catalog": "KAIROS_CANONICAL_DOCUMENTS#s-render-templates",
       "path": "kairos/kairos_harness/templates/REPORT_TEMPLATE.md",
       "role": "render_template",
-      "sha256": "65ba715479a3be3f87716d7d22a962c9e82ca0a466fa5c8e07c35058fb32d1e9"
+      "sha256": "826d273bd275bcd48c38ec88561df3969c4f7c486e167be819e7a263d4119c63"
     },
     {
       "catalog": "KAIROS_CANONICAL_DOCUMENTS#s-render-templates",
@@ -894,10 +1909,10 @@
     },
     {
       "artifact_id": "WERKFADEN_JEV_TOMOGRAPHY",
-      "content_sha256": "9ab69fe27dc2c6dd6182c81d2544177ba5ae3a1a08a4087c3e5f74b866b4aacc",
+      "content_sha256": "db5b2d307b70fd6f13da715ec6b17a4e22e4e8b26ed3a73267de5c16bb5b1b6c",
       "path": "review/ADAPTIVE_PATCH_TOMOGRAPHY.md",
-      "role": "current_authority",
-      "sha256": "9ab69fe27dc2c6dd6182c81d2544177ba5ae3a1a08a4087c3e5f74b866b4aacc"
+      "role": "navigation",
+      "sha256": "82cf17d6aa5f63877d75a1f007204033993c9bc622b9c1e370d5e558019b2727"
     },
     {
       "artifact_id": "WERKFADEN_JEV_PORT_COMPARISON",
@@ -908,24 +1923,24 @@
     },
     {
       "artifact_id": "KAIROS_REVIEW_METHOD_ENTRY",
-      "content_sha256": "396281f0d4899bf172f55bf8ca271e233113c19a05358b165d26a89c6c4f8177",
+      "content_sha256": "5f25764cd663918428f1cbfc6ef0e3acad849a123256c6b62027144498a47a01",
       "path": "review/HOW_TO_ASK_JEV.md",
       "role": "navigation",
-      "sha256": "396281f0d4899bf172f55bf8ca271e233113c19a05358b165d26a89c6c4f8177"
+      "sha256": "5f25764cd663918428f1cbfc6ef0e3acad849a123256c6b62027144498a47a01"
     },
     {
       "artifact_id": "KAIROS_JEV_APPLY_POLICY",
-      "content_sha256": "c58f5a5edfc58dc7eb57513e97061a2a47c3df04a65b76fcd557aef1e8d72bb0",
+      "content_sha256": "33a45968ec82efe0d273b8140699dcd1467cc9a872365857d0f13b2d16b2c9fd",
       "path": "review/JEV_APPLY_POLICY.md",
       "role": "current_authority",
-      "sha256": "c58f5a5edfc58dc7eb57513e97061a2a47c3df04a65b76fcd557aef1e8d72bb0"
+      "sha256": "abd7aed4483689c8b0387ca182e25271d59809a389f24654fb42b7325fc6553d"
     },
     {
       "artifact_id": "WERKFADEN_JEV_REVIEW",
-      "content_sha256": "24df4956d41c82b06f15fd1d20800d5ebcd2361130c8dba6327e16ed619d3437",
+      "content_sha256": "a8b26e7d5903e98e9a64e419635ea366cf2c1f431d941e67bb7a94b06fa5fe72",
       "path": "review/README.md",
       "role": "current_authority",
-      "sha256": "24df4956d41c82b06f15fd1d20800d5ebcd2361130c8dba6327e16ed619d3437"
+      "sha256": "2eb577a22184603a7d4b6dd703a8a6f33f2ad8a2f9f08d9254983a88624cf6a9"
     },
     {
       "artifact_id": "WERKFADEN_JEV_PORT_VALIDATION",
@@ -936,10 +1951,10 @@
     },
     {
       "artifact_id": "KAIROS_INVESTIGATION_GUARDIAN",
-      "content_sha256": "4d73306cc927411f132f074485f2f58772dbc7200522634b016f4b995d225cb3",
+      "content_sha256": "b806ce0e2de2faacc26740f0821eb8c7ea43cbc1b27a2adf9dc54207516a8871",
       "path": "workshop/GUARDIAN.md",
       "role": "current_authority",
-      "sha256": "4d73306cc927411f132f074485f2f58772dbc7200522634b016f4b995d225cb3"
+      "sha256": "f1dfa6c506327129c8eadf9efa96ba1bc014dd55e988062ec9d74523ea61c5ee"
     },
     {
       "artifact_id": "KAIROS_GUARDIAN_AUDIT_HISTORY",
@@ -950,24 +1965,24 @@
     },
     {
       "artifact_id": "KAIROS_WORKSHOP_OPERATIONS",
-      "content_sha256": "40554b4d0de89fd6ae1adb23707007ec6bcffb17d4cb961f6ddf4c727f0cad1c",
+      "content_sha256": "20219074e978b79efe66c8ec0628827b3ee74016e2652c084aea68f6702e18d2",
       "path": "workshop/OPERATIONS.md",
       "role": "current_authority",
-      "sha256": "40554b4d0de89fd6ae1adb23707007ec6bcffb17d4cb961f6ddf4c727f0cad1c"
+      "sha256": "20219074e978b79efe66c8ec0628827b3ee74016e2652c084aea68f6702e18d2"
     },
     {
       "artifact_id": "KAIROS_WORKSHOP_README",
-      "content_sha256": "b6a8e14e6ea1d570126353ae95c133714d534d8799bb902e237e173ab3ec7899",
+      "content_sha256": "e785c35981e4ce96babdf762ea1cdc542aef8760c98abda159e0526f17256338",
       "path": "workshop/README.md",
       "role": "current_authority",
-      "sha256": "b6a8e14e6ea1d570126353ae95c133714d534d8799bb902e237e173ab3ec7899"
+      "sha256": "8bed99327c730c1b3f17d0f642b052b8c78d5d3e8f29d2db4abf93181facf387"
     },
     {
       "artifact_id": "KAIROS_TX_RECYCLING",
-      "content_sha256": "65724fea9be54650d430f0e17b05d057061d505a51730f3fdd43844637eb7a30",
+      "content_sha256": "b3203e95303154ba0731a3b51b27e870033be59af2aedd3b1ea0b1734aa18e9e",
       "path": "workshop/RECYCLING.md",
       "role": "current_authority",
-      "sha256": "65724fea9be54650d430f0e17b05d057061d505a51730f3fdd43844637eb7a30"
+      "sha256": "b3203e95303154ba0731a3b51b27e870033be59af2aedd3b1ea0b1734aa18e9e"
     },
     {
       "artifact_id": "KAIROS_SECURITY_BOUNDARY",
@@ -992,17 +2007,17 @@
     },
     {
       "artifact_id": "WERKFADEN_EVIDENCE_BASED_AI_REVIEW",
-      "content_sha256": "9f6f3cbe55bed9fa31605eda5eb5d888fef3c5322c366281620699d96e12ab0f",
+      "content_sha256": "6566d73e4ffe8d84921d3690d82cd7c1ceef0d9f845fb4ef5bb9c059a6e1f969",
       "path": "workspace/docs/EVIDENCE_BASED_AI_REVIEW.md",
       "role": "current_authority",
-      "sha256": "9f6f3cbe55bed9fa31605eda5eb5d888fef3c5322c366281620699d96e12ab0f"
+      "sha256": "6566d73e4ffe8d84921d3690d82cd7c1ceef0d9f845fb4ef5bb9c059a6e1f969"
     },
     {
       "artifact_id": "KAIROS_HYPOTHESIS_TO_PATCH_LOOP",
-      "content_sha256": "54d4791ecd5253b0c63cdfdef068db639968ba9e87700a8019a45d9f10e21aff",
+      "content_sha256": "4fbbeb8354c11866b8f87268a28c20e051e631242b89e645234066ab53127fc5",
       "path": "workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md",
       "role": "current_authority",
-      "sha256": "54d4791ecd5253b0c63cdfdef068db639968ba9e87700a8019a45d9f10e21aff"
+      "sha256": "e1c6fc0d953a650265469442ae7034024c8f9e3c3eef1a1d668fd7f0990aec45"
     },
     {
       "artifact_id": "KAIROS_STARTER_ARCHITECTURE",
@@ -1013,20 +2028,20 @@
     },
     {
       "artifact_id": "KAIROS_MEMORY_VERIFICATION_PROTOCOL",
-      "content_sha256": "90c3a476126ca3abff7276ade3f1437c8ed961126ffb79cd7fc679cfd7fa85b9",
+      "content_sha256": "17b617a53b70b775086adedba4d6d61d533e7d3e58d5e58d7a036c22ecc0b0a2",
       "path": "workspace/docs/MEMORY_VERIFICATION_PROTOCOL.md",
       "role": "current_authority",
-      "sha256": "90c3a476126ca3abff7276ade3f1437c8ed961126ffb79cd7fc679cfd7fa85b9"
+      "sha256": "273d4d14120b406129e30485ba3f68a625f604a00b66d77a3f623740357874e2"
     },
     {
       "artifact_id": "KAIROS_AGENT_ENTRYPOINT",
-      "content_sha256": "f3616780c63b62a930fece30bc801997fd01f1cb4bbbf53c2338a01c922965e6",
+      "content_sha256": "f5571e547965d4c6113c0f736d1140a534973122d32f7f7c4b812438b45da075",
       "path": "workspace/docs/START_HERE_AGENT.md",
       "role": "navigation",
-      "sha256": "f3616780c63b62a930fece30bc801997fd01f1cb4bbbf53c2338a01c922965e6"
+      "sha256": "17ae18ba466baefa4a7ee80b2fb9697de878baf1fc6b002bdadfb56122ebc67b"
     }
   ],
-  "markdown_coverage_sha256": "d22c48c5dbc68231a422b975ef04fc03c972f933bdd54c9e63389aaf7ec1d4c4",
+  "markdown_coverage_sha256": "2f05cbb46e309005d3c25a5a576a89c7e7d74af131ef73d05af005e55519ce5f",
   "schema": "kairos-framework-index/v3",
   "version": "0.1.0-alpha.6",
   "workspace_id": "KAIROS_FRAMEWORK"

@@ -2,16 +2,16 @@
 schema = "kairos-context/v1"
 id = "KAIROS_CONTEXT_HEADER_SPEC"
 type = "documentation"
-revision = 2
+revision = 4
 state = "active"
 authority = "architecture_authority"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_CONTEXT_HEADER_SPEC"
-updated_at = "2026-10-30T01:33:38Z"
+updated_at = "2026-11-08T06:20:20Z"
 capsule = "Normative context-header, answer-handle, typed-reference, stable-section, search-contract and resource-bound specification."
 claim_boundary = "This framework source owns the stable architecture it states; live project state, project-specific evidence, and execution results remain owned by their project authorities."
 entities = ["KAIROS", "KAIROS_CONTEXT_HEADER_SPEC"]
-facets = ["schema", "context-header", "references", "sections"]
+facets = ["schema", "context-header", "references", "sections", "literal-evidence", "prose-summary-boundary"]
 criteria = []
 does_not_answer = ["live project state", "project-specific execution outcome"]
 distribution_role = "current_authority"
@@ -31,9 +31,29 @@ intent = "sections"
 question = "How are KAIROS Markdown sections made stable and searchable?"
 target = "s-section-contract"
 
+[[answers]]
+intent = "sections"
+question = "How should generated summaries handle literal code evidence?"
+target = "s-section-contract"
+
+[[search_contract]]
+query = "How should generated summaries handle literal code evidence?"
+expected = "KAIROS_CONTEXT_HEADER_SPEC#s-section-contract"
+required_top_k = 1
+
 [[search_contract]]
 query = "What metadata must a KAIROS context header contain?"
 expected = "KAIROS_CONTEXT_HEADER_SPEC#s-required-metadata"
+required_top_k = 1
+
+[[answers]]
+intent = "criterion_acceptance"
+question = "How does a report accept a criterion against the current goal contract?"
+target = "s-search-contract"
+
+[[search_contract]]
+query = "How does a report accept a criterion against the current goal contract?"
+expected = "KAIROS_CONTEXT_HEADER_SPEC#s-search-contract"
 required_top_k = 1
 
 [refs]
@@ -217,6 +237,8 @@ Detailed content follows.
 
 Use one semantic responsibility per section. Root cause, resolution, regression evidence, limitations, and next query should be separate targets when they answer different intents.
 
+Generated metadata capsules, section capsules and context-index summaries use prose outside the canonical fenced/inline code mask before whitespace normalization and truncation. Full literal body evidence remains intact and searchable; structured body/header references retain their own validation. If an input contains no prose, use a neutral pointer to full content rather than inventing a factual summary. Apply the same summary policy without mutating caller metadata. This extraction does not sanitize arbitrary bodies or excuse active external-source references: the normal health checks remain binding.
+
 <a id="s-search-contract"></a>
 ## Search contract
 
@@ -231,7 +253,9 @@ cannot reproduce. In that mode KAIROS still fails closed unless `expected` names
 section in the same document, preserves the complete contract in the receipt, and marks it
 `recorded_not_resolved`; it does not claim a host retrieval result.
 
-Criterion IDs are executable metadata too. Promotion rejects an unknown criterion, a criterion owned by another goal or milestone, and stale coverage left behind when a revision removes a criterion. Completion additionally requires every artifact type declared by the goal contract.
+Criterion IDs are executable metadata too. Promotion rejects an unknown criterion, a criterion owned by another goal or milestone, and stale coverage left behind when a revision removes a criterion. Completion additionally requires every artifact type declared by the goal contract and an explicit current-contract report binding. A successful operation is not full criterion acceptance. Only a success report may supply optional [[criterion_acceptance]] tables, each containing exactly criterion_id, contract_sha256 and evidence_section. Select unique IDs already in that report's criteria; the SHA256 is64 lower-case hex characters and the evidence section must exist in the same report. Obtain current_contract_sha256 from native coverage or use new-report --accept-criterion; do not infer it from a label or prose.
+
+The hash domain kairos-criterion-contract/v1 includes the exact criterion ID and complete semantic goal JSON, with only goal/milestone/criterion lifecycle states excluded. Requirement, evidence, ownership or other contract changes invalidate an earlier binding; ordinary completion does not. At most64 bindings fit the unchanged native header budgets. Missing and stale bindings remain referenced evidence and cannot satisfy closure. Goal synchronization reconciles legacy SQL through the same projection owner; verified historical promotion receipts are not rewritten. An explicit declaration is attributable acceptance within its evidence boundary, not an independent proof of semantic completeness.
 
 <a id="s-resource-bounds"></a>
 ## Resource bounds
@@ -245,7 +269,7 @@ Criterion IDs are executable metadata too. Promotion rejects an unknown criterio
 - milestones per goal: 256;
 - criteria per goal: 4,096;
 - sections per document: 128;
-- section body: 1 MiB, sized for a source-ledger section;
+- section body: 2 MiB, sized for a source-ledger section;
 - collected references: 256;
 - header references: 8;
 - answer handles: 10;

@@ -1,82 +1,23 @@
 +++
-schema = "kairos-context/v1"
-id = "KAIROS_WORKSHOP"
-type = "documentation"
-revision = 8
-state = "active"
-authority = "operating_contract"
-workspace = "KAIROS_FRAMEWORK"
-route = "KAIROS_FRAMEWORK/KAIROS_WORKSHOP"
-updated_at = "2026-10-30T16:16:00Z"
-capsule = "Source and Markdown stay together through semantic afterchecks, verification and same-heartbeat Apply; explicit framework self-maintenance includes its separate immutable index."
-claim_boundary = "Procedure only; source, receipts and project evidence own state and outcomes."
-entities = ["KAIROS", "KAIROS_WORKSHOP"]
-facets = ["ai-review", "guardian", "workshop", "transaction", "semantic-context", "metadata-aftercheck", "source-set", "topology", "authority-migration", "framework-document-authority"]
-criteria = []
-does_not_answer = ["live project state", "project-specific execution outcome"]
-distribution_role = "current_authority"
-
-[[answers]]
-intent = "workshop"
-question = "How do I modify governed code through the KAIROS Workshop?"
-target = "s-overview"
-
-[[answers]]
-intent = "topology"
-question = "How does the Workshop handle include-owner topology changes?"
-target = "s-header-and-topology-behavior"
-
-[[answers]]
-intent = "migration"
-question = "When is authority migration required?"
-target = "s-authority-migration"
-
-[[answers]]
-intent = "source_set"
-question = "How do I create delete or rename governed source files after seal?"
-target = "s-universal-source-set-mutation"
-
-[[answers]]
-intent = "semantic_context"
-question = "How do I update Markdown context together with a code patch?"
-target = "s-semantic-context-transactions"
-
-[[answers]]
-intent = "metadata_aftercheck"
-question = "How must I check metadata before applying a source patch?"
-target = "s-metadata-aftercheck"
-
-[[answers]]
-intent = "ai_review"
-question = "Does Workshop enforce JEV AI approval before Apply?"
-target = "s-standalone-ai-review"
-
-[[search_contract]]
-query = "How do I modify governed code through the KAIROS Workshop?"
-expected = "KAIROS_WORKSHOP#s-overview"
-required_top_k = 1
-
-[[search_contract]]
-query = "How do I update Markdown context together with a code patch?"
-expected = "KAIROS_WORKSHOP#s-semantic-context-transactions"
-required_top_k = 1
-
-[[search_contract]]
-query = "How must I check metadata before applying a source patch?"
-expected = "KAIROS_WORKSHOP#s-metadata-aftercheck"
-required_top_k = 1
-
-[[answers]]
-intent = "framework_documents"
-question = "How do I admit and maintain framework Markdown and its separate search database through Workshop?"
-target = "s-framework-document-authority"
-
-[[search_contract]]
-query = "How do I admit and maintain framework Markdown and its separate search database through Workshop?"
-expected = "KAIROS_WORKSHOP#s-framework-document-authority"
-required_top_k = 1
-
-[refs]
+schema="kairos-context/v1"
+id="KAIROS_WORKSHOP"
+type="documentation"
+revision=12
+state="active"
+authority="operating_contract"
+workspace="KAIROS_FRAMEWORK"
+route="KAIROS_FRAMEWORK/KAIROS_WORKSHOP"
+updated_at="2026-11-21T03:07:18Z"
+capsule="Workshop changes, metadata checks, TX evidence, immutable reason corrections and framework index maintenance."
+claim_boundary="Procedure only; source, receipts and project evidence own state and outcomes."
+entities=["KAIROS","KAIROS_WORKSHOP"]
+facets=["ai-review","guardian","workshop","transaction","semantic-context","metadata-aftercheck","source-set","topology","authority-migration","framework-document-authority"]
+criteria=[]
+does_not_answer=["live project state","project-specific execution outcome"]
+distribution_role="current_authority"
+answers=[{intent="workshop",question="How do I modify governed code through the KAIROS Workshop?",target="s-overview"},{intent="topology",question="How does the Workshop handle include-owner topology changes?",target="s-header-and-topology-behavior"},{intent="migration",question="When is authority migration required?",target="s-authority-migration"},{intent="source_set",question="How do I create delete or rename governed source files after seal?",target="s-universal-source-set-mutation"},{intent="semantic_context",question="How do I update Markdown context together with a code patch?",target="s-semantic-context-transactions"},{intent="metadata_aftercheck",question="How must I check metadata before applying a source patch?",target="s-metadata-aftercheck"},{intent="ai_review",question="Does Workshop enforce JEV AI approval before Apply?",target="s-standalone-ai-review"},{intent="framework_documents",question="How do I admit and maintain framework Markdown and its separate search database through Workshop?",target="s-framework-document-authority"},{intent="transaction_method",question="What is the canonical method for Workshop transaction documentation?",target="s-transaction-evidence"},{intent="review_correction",question="How do I correct a historical recycling reason without changing permissions?",target="s-transaction-evidence"}]
+search_contract=[{query="How do I modify governed code through the KAIROS Workshop?",expected="KAIROS_WORKSHOP#s-overview",required_top_k=1},{query="How do I update Markdown context together with a code patch?",expected="KAIROS_WORKSHOP#s-semantic-context-transactions",required_top_k=1},{query="How must I check metadata before applying a source patch?",expected="KAIROS_WORKSHOP#s-metadata-aftercheck",required_top_k=1},{query="How do I admit and maintain framework Markdown and its separate search database through Workshop?",expected="KAIROS_WORKSHOP#s-framework-document-authority",required_top_k=1},{query="What is the canonical method for Workshop transaction documentation?",expected="KAIROS_WORKSHOP#s-transaction-evidence",required_top_k=1},{query="How do I correct a historical recycling reason without changing permissions?",expected="KAIROS_WORKSHOP#s-transaction-evidence",required_top_k=1}]
+refs={}
 +++
 # Workshop module
 
@@ -90,6 +31,8 @@ required_top_k = 1
 - [Authority migration](#s-authority-migration)
 - [AI review](#s-standalone-ai-review)
 - [Framework documents](#s-framework-document-authority)
+
+- [Transaction evidence method](#s-transaction-evidence)
 
 <a id="s-overview"></a>
 ## Overview
@@ -396,3 +339,97 @@ lease. The successful seal mirror contains the admitted Markdown and both projec
 Use `recover <transaction-id>` or normal `abort` where its lifecycle allows it; never repair
 mixed state by hand. Recovery tests and receipts establish their named scenarios, not a
 filesystem ACL boundary, external backup migration or universal crash-atomic storage.
+
+<a id="s-transaction-evidence"></a>
+## Transaction evidence method
+
+> Capsule: Keep the method here once; each TX records its own facts, limits and exact evidence identities.
+
+This section is the canonical ordinary-TX documentation method. Retrieve it from the
+framework corpus using `kairos search "What is the canonical method for Workshop transaction documentation?"`
+without `--workspace`. A TX's qualified locator names `KAIROS_FRAMEWORK`, `KAIROS_WORKSHOP`,
+this source path and section. It is a dynamic route to current rules, not proof that an
+older attempt followed them. Project-local typed references cannot be substituted for a
+separate-corpus locator. Historical intake and scope binding retain their distinct canonical
+method and original receipts; the active task never supplies missing historical ownership.
+
+Keep these eighteen anchors in order, each with its section capsule:
+
+`s-purpose -> s-mapping -> s-drift -> s-ownership -> s-graph-metadata -> s-symbols -> s-inputs -> s-preconditions -> s-structures -> s-constants -> s-primitives -> s-execution -> s-output -> s-failures -> s-determinism -> s-boundary -> s-tests -> s-acceptance`.
+
+The existing parsers enforce header/first-window budgets, answer targets and reference grammar.
+Retain the six answer intents: `implementation_location`, `failure_semantics`, `determinism`,
+`boundary`, `transaction_outcome`, `transaction_lineage`; retain their exact search contracts.
+Do not copy this method or the full operating rules into every TX.
+
+| Required TX fact | Evidence and boundary |
+|---|---|
+| Plan and attempted approach | Original purpose, reviewed recycling analysis and dated declarations; unreviewed stays explicit. |
+| Actual changes and adopted code | Recorded source/header/semantic and context-document deltas, candidate hashes and native postcheck. Selection alone is not a change or adoption. |
+| Rejected or negative paths | Recorded refusal/failure, reason, exact test or diagnostic artifact; absence of a record does not prove no failure. |
+| Version identity | Baseline, prepared, verified and postcheck hashes; keep their epochs distinct. |
+| Test receipt | Executed command, environment, input hashes, exit, actual assertions/results and retained log/report. Selected or edited tests are not executions. |
+| Native verification | Exact shadow promotion receipts and their recorded identities/results; projection checks are not unit-test execution. |
+| Remaining problems | Original diagnostic/task acceptance and unknown or unsupported cases; technical postcheck does not close a goal. |
+| Archive receipt | Exact inventory, per-file review and complete vault manifest before native compaction; preserve negative evidence too. |
+
+Use the semantic transaction and metadata-aftercheck procedures above for source changes.
+Keep source and affected Markdown in one reviewed, verified Apply/heartbeat. Use native
+`tx-note` to record observations or evidence locators; its declaration remains
+`DECLARED_NOT_INDEPENDENTLY_VERIFIED`. New note references are checked before note/state/event writes:
+`--source-tx` must identify an existing canonical `TXN_<24 lowercase hex>` in the configured control plane.
+`--atomic-id` is empty or an exact `FILE_CHANGE_<32 uppercase hex>` in that source TX's inventory,
+or in the target TX's inventory when no source is named. The note retains transaction/inventory
+identity, path and baseline/candidate hashes as `NATIVE_INVENTORY_IDENTITY_ONLY`; this verifies
+reference identity, not caller prose or reuse/adoption authority. A compacted source requires
+committed compaction. If it has a compact information reference, the reader verifies that
+reference and its original reviewed unit identities. For a legacy compacted source, the current
+TX report must match the SQL projection and full-state checkpoint. The projected recycling
+review binds the inventory digest and file-change identities without opening the complete
+legacy vault or its database snapshots. Missing or stale proof is refused before annotation.
+Existing notes remain historical and need separate audit or correction.
+For a completed recycling review, correct a false per-file declaration with
+`tx-note TX --kind review_correction --summary "..." --evidence "..." --correction REQUEST.json`.
+The request schema is `werkfaden-tx-review-correction-request/v1`; exact fields are `schema`,
+`transaction_id`, `inventory_sha256`, `base_analysis_sha256`, `previous_head_sha256`,
+`rationale` and `rows`. Each of 1 through 512 rows contains only `unit_id`,
+`expected_reason_sha256`, `reason` and `evidence_refs`. Use exact native lower-hex SHA256
+values; hash the current reason's UTF8 bytes. The first previous head is the unchanged
+base-analysis hash; later requests bind the last correction receipt. Reasons and rationale
+require 30 through 2000 characters; each row cites one through eight existing `TX:` or
+`KAIROS:` evidence paths. Hash existence verification does not certify semantic truth.
+
+Only an unleased terminal TX can receive this correction. The writer verifies the original
+inventory and review using the same identity route for compacted transactions, the exact
+current reason, the explicitly cited evidence bytes and the active author Task/Goal source. It derives file paths and before/after hashes;
+the request cannot change disposition, ownership, technical state or code permissions.
+A separate author scope owns the new correction work; historical subject scope stays bound
+to its original evidence or explicitly unresolved. Never assign an old TX to the current task
+merely to make promotion succeed.
+
+Canonical immutable receipts and partial child reports preserve the correction declarations.
+The parent wraps the unchanged v1/v2 base in index/v3 with ordered exact source references.
+SQL projects effective reasons/evidence into existing atom rows while retaining the original
+analysis/inventory clearance identity. Children publish before their parent through
+exact-source grants and verified heartbeats. Reduce a packet when its child or parent
+exceeds existing byte budgets. Identical retry reuses its packet and event; interruption at
+receipt, native commit or child/parent publication resumes the native outbox without repeating
+Apply. A foreign pending intent requires its own recovery. Changed requests must bind the fresh
+current head and old-reason hashes, never overwrite an earlier source. Auditing past
+classifications remains separate work.
+
+The renderer does not execute tests, open locators
+or turn caller-written PASS into independent proof. Later notes/reconciliation may project
+new evidence without repeating Apply. A bounded summary must identify truncation and retain
+the exact complete controlled source; omit repeated receipt payloads rather than multiplying them.
+
+Tests with a durable regression role belong to governed source and its implementation map.
+A situational runner needs its exact code, inputs, purpose and outcome in a retrievable artifact;
+its standalone copy may be removed only after preservation and retention rules are satisfied.
+Use the supported inventory/review/archive/compaction lifecycle and backup verification;
+never delete controlled leases, seals or derived state manually.
+
+SQLite tables are projections of source Markdown and controlled native records, not another
+editable truth. Any schema migration must provide monotone version checks, a verified pre-change
+backup, source-appropriate backfill, idempotent replay and rollback diagnostics without replacing
+a productive database file. This requirement does not certify an untested migration implementation.

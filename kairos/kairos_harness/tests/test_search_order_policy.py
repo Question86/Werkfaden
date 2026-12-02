@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import io
+from contextlib import redirect_stdout
 import ast
 import hashlib
 import inspect
@@ -12,7 +14,7 @@ import tempfile
 from pathlib import Path
 import unittest
 
-from kairos.cli import build_parser, execute
+from kairos.cli import build_parser, execute, main
 from kairos.database import KnowledgeDatabase
 from kairos.heartbeat import run_heartbeat
 from kairos.search_policy import (
@@ -76,7 +78,7 @@ Graph policy evidence is available at this declared section.
 
 
 class GovernedSearchPolicyOwnerTests(unittest.TestCase):
-    def test_policy_implementation_ast_and_exports_match_historical_provenance(self) -> None:
+    def test_policy_retains_unchanged_authority_ast_and_historical_provenance(self) -> None:
         import kairos._search_policy_core_v1 as core
         import kairos.search_policy as policy
         archive = Path(core.__file__).parent / 'quarantine/search_policy_v1.py.txt'
@@ -93,8 +95,15 @@ class GovernedSearchPolicyOwnerTests(unittest.TestCase):
                   and not (isinstance(n, ast.Assign) and any(
                       isinstance(t, ast.Name) and t.id in {'caller', 'caller_name', 'caller_file', 'expected_file'}
                       for t in n.targets))]
-        self.assertEqual([ast.dump(n, include_attributes=False) for n in original],
-                         [ast.dump(n, include_attributes=False) for n in lifted])
+        # The archive remains exact provenance, not a permanent prohibition on
+        # governed repairs. Only the named, behavior-tested paging owners differ.
+        repaired = {'_scoped_files', '_bounded_matches', 'issue_source_permit',
+                    'execute_source_search', 'issue_emergency_metadata_repair_permit',
+                    'execute_emergency_source_search', '_validate_page'}
+        self.assertEqual([ast.dump(n, include_attributes=False) for n in original
+                          if getattr(n, 'name', None) not in repaired],
+                         [ast.dump(n, include_attributes=False) for n in lifted
+                          if getattr(n, 'name', None) not in repaired])
         exports = set()
         for node in historical.body:
             if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
@@ -103,7 +112,7 @@ class GovernedSearchPolicyOwnerTests(unittest.TestCase):
                 exports.update(a.asname or a.name.split('.')[0] for a in node.names)
             elif isinstance(node, ast.Assign):
                 exports.update(target.id for target in node.targets)
-        self.assertEqual(set(vars(policy._legacy)), exports)
+        self.assertEqual(set(vars(policy._legacy)), exports | {'sha256_bytes', '_validate_page'})
         self.assertNotIn('caller', vars(policy._legacy))
         self.assertFalse(hasattr(core, 'issue_source_permit'))
         self.assertEqual(policy.SearchPolicyError.__module__, core.__name__)
@@ -167,7 +176,7 @@ class GovernedSearchPolicyOwnerTests(unittest.TestCase):
                                             env=env, capture_output=True, text=True, timeout=30)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     payload = json.loads(result.stdout)
-                    self.assertEqual(payload['commands'], 37)
+                    self.assertEqual(payload['commands'], 39)
                     self.assertEqual(Path(payload['owner']).resolve(), (target / '_search_policy_core_v1.py').resolve())
                     self.assertEqual(payload['limit'], 8)
                     self.assertEqual(payload['purpose'], ['contradiction', 'exact_location', 'implementation_verification', 'negative_proof'])
@@ -580,6 +589,122 @@ class SearchOrderPolicyTests(WorkspaceTestCase):
         self.assertEqual(result["status"], "VERIFIED")
         self.assertEqual(result["match_count"], 1)
         self.assertFalse(database_file.exists())
+
+
+    def _page_permit(self, *, offset=0, expected_scope_sha256=None) -> dict:
+        route = self._route()
+        return issue_source_permit(
+            self.workspace, self.database, routing_receipt_id=route['routing_receipt_id'],
+            purpose='implementation_verification', paths=['docs/implementation_probe.py'],
+            patterns=['^'], reason='Read the routed exact source through bounded hash-bound pages.',
+            offset=offset, expected_scope_sha256=expected_scope_sha256)
+
+    def test_long_unicode_line_is_delivered_completely_without_larger_fragments(self) -> None:
+        line = 'ä😀contrary-evidence-' * 70
+        atomic_write_text(self.probe, line + '\n\nlast\n')
+        permit = self._page_permit()
+        result = execute_source_search(self.workspace, self.database, permit_id=permit['permit_id'])
+        chunks = [r for r in result['matches'] if r['line'] == 1]
+        self.assertEqual(''.join(r['text'] for r in chunks), line)
+        self.assertTrue(all(len(r['text']) <= 500 for r in result['matches']))
+        self.assertEqual([(r['column_start'], r['column_end']) for r in chunks],
+                         [(i, min(i+500, len(line))) for i in range(0, len(line), 500)])
+        self.assertEqual({r['line_sha256'] for r in chunks}, {hashlib.sha256(line.encode()).hexdigest()})
+        self.assertEqual(result['file_snapshot'][0]['sha256'], hashlib.sha256(self.probe.read_bytes()).hexdigest())
+        self.assertEqual([r['text'] for r in result['matches'] if r['line'] > 1], ['', 'last'])
+        self.assertFalse(result['truncated'])
+        self.assertIsNone(result['next_offset'])
+
+        # Exercise actual CLI serialization after the one-use read, including
+        # characters a legacy Windows output stream cannot encode directly.
+        permit2 = self._page_permit()
+        raw = io.BytesIO()
+        output = io.TextIOWrapper(raw, encoding='cp1252')
+        with redirect_stdout(output):
+            code = main(['source-search','--workspace',str(self.workspace),'--permit',permit2['permit_id']])
+        output.flush()
+        delivered = json.loads(raw.getvalue().decode('ascii'))
+        self.assertEqual(code, 0)
+        self.assertEqual(''.join(r['text'] for r in delivered['matches'] if r['line'] == 1), line)
+
+    def test_page_continuation_keeps_200_fragment_limit_and_fresh_one_use_permission(self) -> None:
+        line = 'x' * 100500
+        atomic_write_text(self.probe, line + '\n')
+        permit = self._page_permit()
+        first = execute_source_search(self.workspace, self.database, permit_id=permit['permit_id'])
+        self.assertEqual(len(first['matches']), 200)
+        self.assertTrue(first['truncated'])
+        self.assertEqual(first['next_offset'], 200)
+        with self.assertRaisesRegex(SearchPolicyError, 'not active'):
+            execute_source_search(self.workspace, self.database, permit_id=permit['permit_id'])
+        permit2 = self._page_permit(offset=first['next_offset'], expected_scope_sha256=first['scope_sha256'])
+        last = execute_source_search(self.workspace, self.database, permit_id=permit2['permit_id'])
+        self.assertEqual(last['scope_sha256'], first['scope_sha256'])
+        self.assertFalse(last['truncated'])
+        self.assertIsNone(last['next_offset'])
+        self.assertEqual(''.join(r['text'] for r in first['matches'] + last['matches']), line)
+        atomic_write_text(self.probe, 'x' * 100000 + '\n')
+        exact = self._page_permit()
+        exact_result = execute_source_search(self.workspace, self.database, permit_id=exact['permit_id'])
+        self.assertEqual(len(exact_result['matches']), 200)
+        self.assertFalse(exact_result['truncated'])
+
+    def test_invalid_or_unbound_page_offsets_are_refused(self) -> None:
+        for offset in [-1, True, '1', 67108993]:
+            with self.subTest(offset=offset), self.assertRaises(SearchPolicyError):
+                self._page_permit(offset=offset)
+        with self.assertRaisesRegex(SearchPolicyError, 'previous scope'):
+            self._page_permit(offset=1)
+        with self.assertRaisesRegex(SearchPolicyError, 'scope changed'):
+            self._page_permit(offset=1, expected_scope_sha256='0'*64)
+        first = self._page_permit()
+        beyond = self._page_permit(offset=199, expected_scope_sha256=first['scope_sha256'])
+        with self.assertRaisesRegex(SearchPolicyError, 'beyond'):
+            execute_source_search(self.workspace, self.database, permit_id=beyond['permit_id'])
+
+    def test_same_size_same_mtime_drift_invalidates_scope_and_continuation(self) -> None:
+        atomic_write_text(self.probe, 'A' * 100500 + '\n')
+        permit = self._page_permit()
+        stamp = self.probe.stat()
+        self.probe.write_bytes(b'B' * 100500 + b'\n')
+        os.utime(self.probe, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        with self.assertRaisesRegex(SearchPolicyError, 'scope changed'):
+            execute_source_search(self.workspace, self.database, permit_id=permit['permit_id'])
+        with self.assertRaisesRegex(SearchPolicyError, 'scope changed'):
+            self._page_permit(offset=200, expected_scope_sha256=permit['scope_sha256'])
+
+    def test_cli_forwards_page_identity_for_normal_and_emergency_routes(self) -> None:
+        atomic_write_text(self.probe, 'z' * 100500 + '\n')
+        for emergency in [False, True]:
+            if emergency:
+                database_path(self.workspace).unlink()
+            route = None if emergency else self._route()['routing_receipt_id']
+            base = ['source-permit','--workspace',str(self.workspace),'--purpose',
+                    'metadata_repair' if emergency else 'implementation_verification',
+                    '--path','docs/implementation_probe.py','--pattern','^',
+                    '--reason','Verify the real CLI bounded paging and fresh permission path.']
+            if route:
+                base += ['--routing-receipt',route]
+            else:
+                base += ['--metadata-error','Deliberately absent isolated fixture database']
+            permit, code = execute(build_parser().parse_args(base))
+            self.assertEqual(code, 0)
+            first, code = execute(build_parser().parse_args(['source-search','--workspace',str(self.workspace),
+                                                           '--permit',permit['permit_id']]))
+            self.assertEqual(code, 0)
+            if route:
+                base[base.index(route)] = self._route()['routing_receipt_id']
+            permit2, code = execute(build_parser().parse_args(base + ['--offset','200',
+                                                      '--expected-scope-sha256',first['scope_sha256']]))
+            self.assertEqual(code, 0)
+            last, code = execute(build_parser().parse_args(['source-search','--workspace',str(self.workspace),
+                                                          '--permit',permit2['permit_id']]))
+            self.assertEqual(code, 0)
+            self.assertEqual(last['offset'], 200)
+            self.assertEqual(len(last['matches']), 1)
+            self.assertFalse(last['truncated'])
+            if emergency:
+                self.assertFalse(database_path(self.workspace).exists())
 
 
 if __name__ == "__main__":

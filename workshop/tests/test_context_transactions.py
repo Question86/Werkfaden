@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import subprocess
 from contextlib import closing
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -25,7 +28,7 @@ from kairos.search import search_database  # noqa: E402
 from kairos.templates import pointer, render_document  # noqa: E402
 from runtime_sync_workshop.engine import WorkshopEngine  # noqa: E402
 from workshop.tests.metadata_test_support import complete_metadata_audit  # noqa: E402
-from runtime_sync_workshop.util import WorkshopError, copy_exact  # noqa: E402
+from runtime_sync_workshop.util import WorkshopError, copy_exact, sqlite_snapshot  # noqa: E402
 
 
 BEHAVIOR = "docs/APP_BEHAVIOR.md"
@@ -248,6 +251,126 @@ class ContextTransactionTests(unittest.TestCase):
         self.engine = WorkshopEngine(Path(intake["workshop_config"]))
         self.engine.seal()
         self.database = self.workspace / ".kairos" / "kairos.db"
+
+    def test_reviewed_scope_rejects_wrong_task_before_checkout_effects(self):
+        expected = self.engine.operation_scope()
+        expected["task_id"] = "TASK_UNREVIEWED_OTHER"
+        before = set(self.engine.config.transaction_directory.iterdir())
+        with self.assertRaises(WorkshopError) as failure:
+            self.engine.bind_operation_scope(expected)
+        self.assertEqual(failure.exception.code, "TX_OPERATION_SCOPE_CHANGED")
+        self.assertFalse(self.engine.lease_path.exists())
+        self.assertEqual(before, set(self.engine.config.transaction_directory.iterdir()))
+        self.assertEqual((self.project / "app.py").read_bytes(), b"value = 1\n")
+
+    def test_scope_is_persisted_and_task_criterion_loop_switches_block_prepare(self):
+        from runtime_sync_workshop.tx_lifecycle import scope_from_checkout
+        expected = self.engine.operation_scope()
+        self.engine.bind_operation_scope(expected)
+        checked = self.engine.checkout(["app.py"], purpose="Prove frozen task identity at the native prepare boundary")
+        tx = checked["transaction_id"]
+        root, state = self.engine._load_transaction(tx)
+        self.assertEqual(state["operation_scope"], expected)
+        self.assertEqual(json.loads(self.engine.lease_path.read_text())["operation_scope"], expected)
+        observed = scope_from_checkout(self.workspace)
+        before = (root / "state.json").read_bytes()
+        for key, changed in (("task_id", "TASK_OTHER"), ("criterion_id", "CRIT_OTHER"),
+                             ("milestone_id", "MILESTONE_OTHER"), ("goal_id", "GOAL_OTHER"),
+                             ("workspace_id", "OTHER_WORKSPACE"), ("loop", expected["loop"] + 1)):
+            with self.subTest(key=key), patch("runtime_sync_workshop.tx_lifecycle.scope_from_checkout",
+                                             return_value={**observed, key: changed}):
+                with self.assertRaises(WorkshopError) as failure:
+                    self.engine.prepare(tx)
+                self.assertEqual(failure.exception.code, "TX_OPERATION_SCOPE_CHANGED")
+                self.assertEqual((root / "state.json").read_bytes(), before)
+                self.assertEqual((self.project / "app.py").read_bytes(), b"value = 1\n")
+        with patch("runtime_sync_workshop.tx_lifecycle.scope_from_checkout",
+                   return_value={**observed, "task_id": "TASK_OTHER"}):
+            self.engine.abort(tx)
+        self.assertFalse(self.engine.lease_path.exists())
+        self.assertEqual((self.project / "app.py").read_bytes(), b"value = 1\n")
+
+    def test_scope_race_during_lease_creation_cleans_lease_before_candidate_effects(self):
+        from runtime_sync_workshop.tx_lifecycle import scope_from_checkout
+        expected = self.engine.operation_scope()
+        self.engine.bind_operation_scope(expected)
+        observed = scope_from_checkout(self.workspace)
+        before = set(self.engine.config.transaction_directory.iterdir())
+        with patch("runtime_sync_workshop.tx_lifecycle.scope_from_checkout",
+                   side_effect=[observed, {**observed, "task_id": "TASK_RACED"}]):
+            with self.assertRaises(WorkshopError) as failure:
+                self.engine.checkout(["app.py"], purpose="Reject scope change within the exclusive native lease boundary")
+        self.assertEqual(failure.exception.code, "TX_OPERATION_SCOPE_CHANGED")
+        self.assertFalse(self.engine.lease_path.exists())
+        self.assertEqual(before, set(self.engine.config.transaction_directory.iterdir()))
+
+    def test_scope_contract_rejects_missing_extra_and_boolean_loop_fields(self):
+        from runtime_sync_workshop.tx_lifecycle import validate_operation_scope
+        scope = self.engine.operation_scope()
+        missing = dict(scope)
+        missing.pop("criterion_id")
+        for invalid in (missing, {**scope, "loop": True}, {**scope, "extra": "unreviewed"}):
+            with self.subTest(value=invalid), self.assertRaises(WorkshopError) as failure:
+                validate_operation_scope(invalid)
+            self.assertEqual(failure.exception.code, "TX_OPERATION_SCOPE_INVALID")
+
+    def test_abort_recovery_context_does_not_allow_another_threads_scope_change(self):
+        from threading import Event, Thread
+        from runtime_sync_workshop.tx_lifecycle import scope_from_checkout
+        from runtime_sync_workshop.engine import _CoreWorkshopEngine
+        expected = self.engine.operation_scope()
+        self.engine.bind_operation_scope(expected)
+        tx = self.engine.checkout(["app.py"], purpose="Isolate abort recovery from concurrent scope admission")["transaction_id"]
+        observed = scope_from_checkout(self.workspace)
+        entered, release = Event(), Event()
+        failures = []
+        original = _CoreWorkshopEngine.abort
+
+        def held_abort(engine, transaction):
+            entered.set()
+            if not release.wait(10):
+                raise AssertionError("concurrent refusal did not release abort")
+            return original(engine, transaction)
+
+        def abort_thread():
+            try:
+                self.engine.abort(tx)
+            except BaseException as exc:
+                failures.append(exc)
+
+        with patch.object(_CoreWorkshopEngine, "abort", held_abort):
+            worker = Thread(target=abort_thread)
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(10))
+                with patch("runtime_sync_workshop.tx_lifecycle.scope_from_checkout",
+                           return_value={**observed, "task_id": "TASK_OTHER"}):
+                    with self.assertRaises(WorkshopError) as failure:
+                        self.engine.prepare(tx)
+                    self.assertEqual(failure.exception.code, "TX_OPERATION_SCOPE_CHANGED")
+            finally:
+                release.set()
+                worker.join(10)
+            self.assertFalse(worker.is_alive())
+        self.assertEqual(failures, [])
+        self.assertFalse(self.engine.lease_path.exists())
+        self.assertEqual((self.project / "app.py").read_bytes(), b"value = 1\n")
+
+    def test_cli_keeps_the_reviewed_scope_when_dispatching_to_legacy_owner(self):
+        import io
+        from contextlib import redirect_stdout, redirect_stderr
+        from runtime_sync_workshop.cli import main
+        expected = self.engine.operation_scope()
+        path = self.root / "expected-operation.json"
+        path.write_text(json.dumps(expected))
+        output, errors = io.StringIO(), io.StringIO()
+        with redirect_stdout(output), redirect_stderr(errors):
+            status = main(["--config", str(self.engine.config.config_path), "--expected-scope-file", str(path),
+                           "checkout", "--source", "app.py", "--purpose", "Keep reviewed identity through the public CLI dispatch"])
+        self.assertEqual(status, 0, errors.getvalue())
+        tx = json.loads(output.getvalue())["transaction_id"]
+        self.assertEqual(self.engine._load_transaction(tx)[1]["operation_scope"], expected)
+        self.engine.abort(tx)
 
     def test_same_clock_checkout_attempts_are_distinct_and_preserve_prior_transactions(self):
         from uuid import UUID
@@ -1150,6 +1273,252 @@ class ContextTransactionTests(unittest.TestCase):
         self.assertTrue(receipt["verified"], receipt)
         self.assertEqual(self.engine.recover(checkout["transaction_id"])["state"], "POSTCHECK_VERIFIED")
         self.assertFalse(self.engine.lease_path.exists())
+
+    def checkpoint_mode(self) -> None:
+        # Isolated fixture override: this is not productive policy activation.
+        self.engine.config.raw["mirror_database_mode"] = "current-checkpoint/v1"
+
+    def test_checkpoint_rejects_unknown_mode_before_persistence(self) -> None:
+        from runtime_sync_workshop.corpus import build_corpus_manifest
+        manifest = build_corpus_manifest(self.engine.config)
+        state = self.engine.config.state_directory
+        before = {p.relative_to(state): p.read_bytes() for p in (state / "objects").rglob("*") if p.is_file()}
+        for mode in (None, False, True, "", "current", {}, []):
+            with self.subTest(mode=mode):
+                self.engine.config.raw["mirror_database_mode"] = mode
+                with self.assertRaises(WorkshopError) as failure:
+                    self.engine._mirror(manifest)
+                self.assertEqual(failure.exception.code, "MIRROR_DATABASE_MODE_INVALID")
+        self.assertFalse((state / "database-checkpoint").exists())
+        self.assertEqual(before, {p.relative_to(state): p.read_bytes() for p in (state / "objects").rglob("*") if p.is_file()})
+
+    def test_checkpoint_growth_uses_one_database_and_no_full_cas_objects(self) -> None:
+        from runtime_sync_workshop.corpus import build_corpus_manifest
+        # Fixture-only stress table: stable large bytes and repeated tiny edits.
+        with closing(sqlite3.connect(self.database)) as connection:
+            connection.execute("CREATE TABLE checkpoint_stress (n INTEGER, payload BLOB)")
+            connection.execute("INSERT INTO checkpoint_stress VALUES(0, zeroblob(4194304))")
+            connection.commit()
+        state = self.engine.config.state_directory
+        object_files = lambda: {p for p in (state / "objects").rglob("*") if p.is_file()}
+        baseline_objects = object_files()
+        self.checkpoint_mode()
+        mirrors = []
+        for n in range(5):
+            with closing(sqlite3.connect(self.database)) as connection:
+                connection.execute("UPDATE checkpoint_stress SET n=?", (n,))
+                connection.commit()
+            mirror = self.engine._mirror(build_corpus_manifest(self.engine.config))
+            mirrors.append(mirror)
+            path = self.engine._read_database_checkpoint(mirror)
+            with closing(sqlite3.connect(path)) as connection:
+                self.assertEqual(connection.execute("SELECT n, length(payload) FROM checkpoint_stress").fetchone(), (n, 4194304))
+            self.assertNotIn("database:kairos.db", mirror["objects"])
+            self.assertFalse(mirror["database_checkpoint"]["history_complete"])
+            self.assertFalse(mirror["database_checkpoint"]["retirement_authorized"])
+        self.assertEqual(object_files(), baseline_objects)
+        for _ in range(3):
+            self.engine._mirror(build_corpus_manifest(self.engine.config))
+        self.assertEqual(object_files(), baseline_objects)
+        checkpoint_files = [p for p in (state / "database-checkpoint").iterdir() if p.is_file()]
+        self.assertEqual({p.name for p in checkpoint_files}, {"current.db", "current.json"})
+        checkpoint_bytes = sum(p.stat().st_size for p in checkpoint_files)
+        old_mirror = state / "mirrors" / (mirrors[0]["mirror_sha256"] + ".json")
+        old_bytes = old_mirror.read_bytes()
+        with self.assertRaises(WorkshopError) as failure:
+            self.engine._read_database_checkpoint(mirrors[0])
+        self.assertEqual(failure.exception.code, "DATABASE_CHECKPOINT_SUPERSEDED")
+        self.assertEqual(old_mirror.read_bytes(), old_bytes)
+        self.engine.config.raw["mirror_database_mode"] = "legacy-object/v1"
+        before_legacy = object_files()
+        legacy_hashes = []
+        for n in range(5, 10):
+            with closing(sqlite3.connect(self.database)) as connection:
+                connection.execute("UPDATE checkpoint_stress SET n=?", (n,))
+                connection.commit()
+            mirror = self.engine._mirror(build_corpus_manifest(self.engine.config))
+            legacy_hashes.append(mirror["objects"]["database:kairos.db"])
+        legacy_bytes = sum(p.stat().st_size for p in object_files() - before_legacy)
+        self.assertEqual(len(set(legacy_hashes)), 5)
+        self.assertEqual(len(object_files() - before_legacy), 5)
+        self.assertGreater(legacy_bytes, checkpoint_bytes * 4)
+        print(json.dumps({"checkpoint_probe": {"fixture_stable_bytes": 4194304, "edits_per_mode": 5,
+            "checkpoint_files_bytes": checkpoint_bytes, "new_checkpoint_db_cas_objects": 0,
+            "legacy_new_db_cas_objects": 5, "legacy_new_db_cas_bytes": legacy_bytes}}))
+
+    def test_checkpoint_refuses_corruption_pending_journal_and_forged_manifest(self) -> None:
+        from runtime_sync_workshop.corpus import build_corpus_manifest
+        self.checkpoint_mode()
+        manifest = build_corpus_manifest(self.engine.config)
+        mirror = self.engine._mirror(manifest)
+        path = self.engine._read_database_checkpoint(mirror)
+        with path.open("r+b") as stream:
+            stream.seek(128)
+            stream.write(b"CORRUPT")
+        with self.assertRaises(WorkshopError) as failure:
+            self.engine._read_database_checkpoint(mirror)
+        self.assertEqual(failure.exception.code, "DATABASE_CHECKPOINT_MISMATCH")
+        mirror = self.engine._mirror(manifest)
+        journal = Path(str(path) + "-journal")
+        # Simulate unprocessed engine state; readback must never delete it.
+        journal.write_bytes(b"pending")
+        with self.assertRaises(WorkshopError) as failure:
+            self.engine._read_database_checkpoint(mirror)
+        self.assertEqual(failure.exception.code, "DATABASE_CHECKPOINT_RECOVERY_PENDING")
+        self.assertEqual(journal.read_bytes(), b"pending")
+        journal.unlink()  # This test owns the synthetic non-SQLite marker.
+        forged = json.loads(json.dumps(mirror))
+        forged["database_checkpoint"]["path"] = "../../outside.db"
+        with self.assertRaises(WorkshopError) as failure:
+            self.engine._read_database_checkpoint(forged)
+        self.assertEqual(failure.exception.code, "DATABASE_CHECKPOINT_MANIFEST_INVALID")
+
+    def test_checkpoint_interrupted_head_publication_refuses_then_retries(self) -> None:
+        from runtime_sync_workshop.corpus import build_corpus_manifest
+        from runtime_sync_workshop.util import atomic_write_json
+        self.checkpoint_mode()
+        manifest = build_corpus_manifest(self.engine.config)
+        old = self.engine._mirror(manifest)
+        with closing(sqlite3.connect(self.database)) as connection:
+            connection.execute("CREATE TABLE checkpoint_attempt (n INTEGER)")
+            connection.commit()
+        def interrupted(path, payload):
+            if path.name == "current.json":
+                raise OSError("injected interruption after SQLite commit")
+            return atomic_write_json(path, payload)
+        with patch("runtime_sync_workshop._core_state.atomic_write_json", side_effect=interrupted):
+            with self.assertRaises(OSError):
+                self.engine._mirror(manifest)
+        with self.assertRaises(WorkshopError) as failure:
+            self.engine._read_database_checkpoint(old)
+        self.assertEqual(failure.exception.code, "DATABASE_CHECKPOINT_MISMATCH")
+        current = self.engine._mirror(manifest)
+        self.assertTrue(self.engine._read_database_checkpoint(current).is_file())
+        with self.assertRaises(WorkshopError) as failure:
+            self.engine._read_database_checkpoint(old)
+        self.assertEqual(failure.exception.code, "DATABASE_CHECKPOINT_SUPERSEDED")
+
+    def test_checkpoint_stale_package_and_concurrent_writer_refuse_before_database_write(self) -> None:
+        from runtime_sync_workshop.corpus import build_corpus_manifest
+        from runtime_sync_workshop.tx_retention import _retention_lock
+        self.checkpoint_mode()
+        manifest = build_corpus_manifest(self.engine.config)
+        stale = {**manifest, "package_sha256": "0" * 64}
+        with patch.object(self.engine, "_write_database_checkpoint") as writer:
+            with self.assertRaises(WorkshopError) as failure:
+                self.engine._mirror(stale)
+            self.assertEqual(failure.exception.code, "DATABASE_CHECKPOINT_PACKAGE_DRIFT")
+            writer.assert_not_called()
+        acquired, release = threading.Event(), threading.Event()
+        def hold():
+            with _retention_lock(self.engine):
+                acquired.set()
+                release.wait(10)
+        thread = threading.Thread(target=hold)
+        thread.start()
+        try:
+            self.assertTrue(acquired.wait(5))
+            with patch.object(self.engine, "_write_database_checkpoint") as writer:
+                with self.assertRaises(WorkshopError) as failure:
+                    self.engine._mirror(manifest)
+                self.assertEqual(failure.exception.code, "TX_RETENTION_BUSY")
+                writer.assert_not_called()
+        finally:
+            release.set()
+            thread.join(10)
+        self.assertFalse(thread.is_alive())
+
+    def test_checkpoint_validates_source_before_overwriting_last_good_database(self) -> None:
+        source, destination = self.root / "bad-source.db", self.root / "good-current.db"
+        source.write_bytes(b"not a database")
+        with closing(sqlite3.connect(destination)) as connection:
+            connection.execute("CREATE TABLE survivor (n INTEGER)")
+            connection.execute("INSERT INTO survivor VALUES (7)")
+            connection.commit()
+        before = destination.read_bytes()
+        with self.assertRaises((WorkshopError, sqlite3.DatabaseError)):
+            sqlite_snapshot(source, destination, validate_source=True)
+        self.assertEqual(destination.read_bytes(), before)
+        with self.assertRaises(WorkshopError) as failure:
+            sqlite_snapshot(destination, destination, validate_source=True)
+        self.assertEqual(failure.exception.code, "SQLITE_SNAPSHOT_SAME_FILE")
+
+    def test_checkpoint_sqlite_process_death_rolls_back_then_retries(self) -> None:
+        source, destination = self.root / "source.db", self.root / "current.db"
+        for path, n in ((source, 2), (destination, 1)):
+            with closing(sqlite3.connect(path)) as connection:
+                connection.execute("CREATE TABLE payload (n INTEGER, data BLOB)")
+                connection.execute("INSERT INTO payload VALUES (?, zeroblob(4194304))", (n,))
+                connection.commit()
+        # Exit the actual child during SQLite's destination write transaction.
+        script = '''
+import os, sqlite3, sys
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+from runtime_sync_workshop.util import sqlite_snapshot
+original = sqlite3.connect
+class InterruptedSource(sqlite3.Connection):
+    def backup(self, destination, **kwargs):
+        def progress(status, remaining, total):
+            if 0 < remaining < total - 8:
+                os._exit(73)
+        return super().backup(destination, pages=1, progress=progress)
+def connect(*args, **kwargs):
+    if kwargs.get("uri"):
+        kwargs["factory"] = InterruptedSource
+    return original(*args, **kwargs)
+with patch("runtime_sync_workshop.util.sqlite3.connect", side_effect=connect):
+    sqlite_snapshot(Path(sys.argv[2]), Path(sys.argv[3]), validate_source=True)
+'''
+        result = subprocess.run([sys.executable, "-B", "-c", script, str(ROOT / "workshop/src"), str(source), str(destination)],
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 73, result.stderr.decode(errors="replace"))
+        # SQLite, rather than a hand-deleted journal, performs recovery on open.
+        with closing(sqlite3.connect(destination)) as connection:
+            self.assertEqual(connection.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+            self.assertEqual(connection.execute("SELECT n, length(data) FROM payload").fetchone(), (1, 4194304))
+        sqlite_snapshot(source, destination, validate_source=True)
+        with closing(sqlite3.connect(destination)) as connection:
+            self.assertEqual(connection.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+            self.assertEqual(connection.execute("SELECT n, length(data) FROM payload").fetchone(), (2, 4194304))
+
+    def test_checkpoint_validated_backup_includes_wal_and_changes_destination_page_size(self) -> None:
+        source, destination = self.root / "wal # source.db", self.root / "checkpoint.db"
+        with closing(sqlite3.connect(destination)) as connection:
+            connection.execute("PRAGMA page_size=8192")
+            connection.execute("CREATE TABLE old (n INTEGER)")
+            connection.commit()
+        with closing(sqlite3.connect(source)) as connection:
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute("PRAGMA wal_autocheckpoint=0")
+            connection.execute("CREATE TABLE fact (n INTEGER)")
+            connection.execute("INSERT INTO fact VALUES (42)")
+            connection.commit()
+            self.assertTrue(Path(str(source) + "-wal").is_file())
+            sqlite_snapshot(source, destination, validate_source=True)
+            with closing(sqlite3.connect(destination)) as result:
+                self.assertEqual(result.execute("SELECT n FROM fact").fetchall(), [(42,)])
+                self.assertEqual(result.execute("PRAGMA page_size").fetchone(), (4096,))
+                self.assertEqual(result.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+
+    def test_checkpoint_context_only_apply_preserves_prior_mirror(self) -> None:
+        self.checkpoint_mode()
+        self.test_context_only_apply_preserves_prior_mirror_and_binds_new_package()
+        seal = json.loads(self.engine.seal_path.read_text(encoding="utf-8"))
+        mirror = json.loads(Path(seal["mirror_manifest"]).read_text(encoding="utf-8"))
+        self.assertTrue(self.engine._read_database_checkpoint(mirror).is_file())
+
+    def test_checkpoint_failed_heartbeat_recovers_without_historical_database(self) -> None:
+        self.checkpoint_mode()
+        self.test_failed_heartbeat_retains_complete_package_for_recovery()
+        seal = json.loads(self.engine.seal_path.read_text(encoding="utf-8"))
+        mirror = json.loads(Path(seal["mirror_manifest"]).read_text(encoding="utf-8"))
+        self.assertTrue(self.engine._read_database_checkpoint(mirror).is_file())
+
+    def test_checkpoint_context_only_recovery_preserves_forward_package(self) -> None:
+        self.checkpoint_mode()
+        self.test_context_only_recovery_does_not_mistake_unchanged_code_for_rollback()
 
 
 if __name__ == "__main__":

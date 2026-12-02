@@ -8,10 +8,12 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from unittest import mock
 
 from kairos.cli import build_parser, execute
 from kairos.golden import ROOT_LICENSE, build_golden_template, verify_golden_template
 from kairos.heartbeat import load_runtime_state
+from kairos.workspace import database_path
 from kairos.frontmatter import split_frontmatter
 
 
@@ -98,6 +100,421 @@ class GoldenTemplateTests(unittest.TestCase):
             },
         }
 
+    def _assert_bootstrap_proof(self, workspace: Path) -> None:
+        import kairos.golden as golden
+        from kairos.goals import criterion_contract_sha256
+        text = (workspace / "reports/report_GOLDEN_BOOTSTRAP_L001_V01.md").read_text(encoding="utf-8")
+        fence = chr(96) * 3
+        proof = json.loads(text.split(fence + "json\n", 1)[1].split("\n" + fence, 1)[0])
+        goal = json.loads((workspace / "goals/GOAL_KAIROS_001.json").read_text(encoding="utf-8"))
+        contracts = {key: criterion_contract_sha256(goal, key) for key in golden._GOLDEN_CRITERION_TESTS}
+        bindings = split_frontmatter(text).metadata["criterion_acceptance"]
+        self.assertEqual({row["criterion_id"]: row["contract_sha256"] for row in bindings}, contracts)
+        self.assertTrue(all(row["evidence_section"] == "s-evidence" for row in bindings))
+        self.assertEqual(proof["contracts"], contracts)
+        self.assertEqual(proof["tests_run"], 9)
+        self.assertEqual(proof["executed_test_ids"], [
+            name for group in golden._GOLDEN_CRITERION_TESTS.values() for name in group])
+        self.assertEqual([row["type"] for row in proof["schemas"]], list(golden._GOLDEN_SCHEMA_TYPES))
+        self.assertTrue(proof["promotions"])
+        self.assertEqual(proof["package_sha256"],
+                         golden._manifest_files_sha256(golden._tree_manifest(self.target / "kairos_harness")))
+
+    def _assert_no_bootstrap_acceptance(self) -> None:
+        from kairos.database import KnowledgeDatabase
+        from kairos.goals import coverage_report
+        from kairos.workspace import database_path
+        workspace = self.target / "kairos_workspace"
+        self.assertFalse((workspace / "reports/report_GOLDEN_BOOTSTRAP_L001_V01.md").exists())
+        self.assertFalse((workspace / ".kairos/golden_seal.json").exists())
+        self.assertFalse((self.target / "GOLDEN_TEMPLATE_MANIFEST.json").exists())
+        self.assertTrue(all(not row["evidenced"] for row in
+                            coverage_report(KnowledgeDatabase(database_path(workspace)))))
+
+    def test_changed_seed_contract_cannot_inherit_bootstrap_acceptance(self) -> None:
+        import kairos.golden as golden
+        from kairos.workspace import initialize_workspace
+        from kairos.util import atomic_write_json
+        initialize_workspace(self.source_fixture, workspace_id="KAIROS_GOLDEN_STARTER")
+        path = self.source_fixture / "goals/GOAL_KAIROS_001.json"
+        goal = json.loads(path.read_text(encoding="utf-8"))
+        goal["milestones"][0]["criteria"][0]["description"] += " New unreviewed obligation."
+        atomic_write_json(path, goal)
+        with self.assertRaisesRegex(golden.GoldenTemplateError, "unsupported Golden seed contract"):
+            golden._golden_contract_bindings(self.source_fixture)
+
+    def test_empty_and_skipped_bootstrap_catalog_cannot_pass(self) -> None:
+        import kairos.golden as golden
+        from kairos.workspace import initialize_workspace
+        initialize_workspace(self.source_fixture, workspace_id="KAIROS_GOLDEN_STARTER")
+        names = [name for group in golden._GOLDEN_CRITERION_TESTS.values() for name in group]
+        suite = unittest.defaultTestLoader.loadTestsFromNames(names)
+        def cases(value):
+            if isinstance(value, unittest.TestSuite):
+                for child in value:
+                    yield from cases(child)
+            else:
+                yield value
+        first = next(cases(suite))
+        def skipped():
+            raise unittest.SkipTest("injected unavailable bootstrap evidence")
+        setattr(first, first._testMethodName, skipped)
+        for label, candidate in (("empty", unittest.TestSuite()), ("skipped", suite)):
+            with self.subTest(catalog=label):
+                with mock.patch.object(unittest.defaultTestLoader, "loadTestsFromNames", return_value=candidate):
+                    with self.assertRaisesRegex(golden.GoldenTemplateError, "did not completely pass"):
+                        golden._golden_bootstrap_probe(self.source_fixture)
+
+    def test_real_bootstrap_executor_death_creates_no_acceptance(self) -> None:
+        import kairos.golden as golden
+        original = golden.subprocess.run
+        exits = []
+        def interrupted(arguments, **kwargs):
+            arguments = list(arguments)
+            position = arguments.index("-c") + 1
+            self.assertIn("_golden_bootstrap_probe", arguments[position])
+            arguments[position] = "import os; os._exit(73)"
+            result = original(arguments, **kwargs)
+            exits.append(result.returncode)
+            return result
+        with mock.patch.object(golden.subprocess, "run", side_effect=interrupted):
+            with self.assertRaisesRegex(golden.GoldenTemplateError, "executor failed"):
+                build_golden_template(source_root=self.source_root, target_root=self.target, source_commit="2" * 40)
+        self.assertEqual(exits, [73])
+        self._assert_no_bootstrap_acceptance()
+
+    def _assert_changed_bootstrap_input_refused(self, kind: str) -> None:
+        import kairos.golden as golden
+        original = golden.subprocess.run
+        def changed(*args, **kwargs):
+            result = original(*args, **kwargs)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            if kind == "source":
+                path = self.target / "kairos_harness/README.md"
+                path.write_bytes(path.read_bytes() + b"\nChanged after executed proof.\n")
+            else:
+                path = self.target / "kairos_workspace/goals/GOAL_KAIROS_001.json"
+                goal = json.loads(path.read_text(encoding="utf-8"))
+                goal["objective"] += " Unreviewed changed goal."
+                from kairos.util import atomic_write_json
+                atomic_write_json(path, goal)
+            return result
+        with mock.patch.object(golden.subprocess, "run", side_effect=changed):
+            with self.assertRaises(golden.GoldenTemplateError):
+                build_golden_template(source_root=self.source_root, target_root=self.target, source_commit="3" * 40)
+        self._assert_no_bootstrap_acceptance()
+
+    def test_source_change_during_bootstrap_is_refused(self) -> None:
+        self._assert_changed_bootstrap_input_refused("source")
+
+    def test_goal_change_during_bootstrap_is_refused(self) -> None:
+        self._assert_changed_bootstrap_input_refused("goal")
+
+    def test_unreviewed_schema_class_cannot_inherit_bootstrap_proof(self) -> None:
+        import kairos.golden as golden
+        import kairos.constants as constants
+        from kairos.workspace import initialize_workspace
+        initialize_workspace(self.source_fixture, workspace_id="KAIROS_GOLDEN_STARTER")
+        with mock.patch.object(constants, "DOCUMENT_TYPES", constants.DOCUMENT_TYPES | {"unreviewed"}):
+            with self.assertRaisesRegex(golden.GoldenTemplateError, "unsupported Golden document classes"):
+                golden._golden_bootstrap_probe(self.source_fixture)
+
+    def test_bootstrap_timeout_creates_no_acceptance(self) -> None:
+        import kairos.golden as golden
+        with mock.patch.object(golden.subprocess, "run",
+                               side_effect=subprocess.TimeoutExpired("bootstrap", 180)):
+            with self.assertRaisesRegex(golden.GoldenTemplateError, "unavailable or timed out"):
+                build_golden_template(source_root=self.source_root, target_root=self.target, source_commit="5" * 40)
+        self._assert_no_bootstrap_acceptance()
+
+    def test_executor_cannot_substitute_test_identity(self) -> None:
+        import kairos.golden as golden
+        original = golden.subprocess.run
+        def substituted(*args, **kwargs):
+            result = original(*args, **kwargs)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            proof = json.loads(result.stdout)
+            proof["executed_test_ids"][0] = "unreviewed.substitute"
+            return subprocess.CompletedProcess(result.args, 0, json.dumps(proof).encode("utf-8"), result.stderr)
+        with mock.patch.object(golden.subprocess, "run", side_effect=substituted):
+            with self.assertRaisesRegex(golden.GoldenTemplateError, "does not cover the exact profile"):
+                build_golden_template(source_root=self.source_root, target_root=self.target, source_commit="6" * 40)
+        self._assert_no_bootstrap_acceptance()
+
+    def test_nonobject_executor_evidence_is_refused(self) -> None:
+        import kairos.golden as golden
+        result = subprocess.CompletedProcess([], 0, b"null", b"")
+        with mock.patch.object(golden.subprocess, "run", return_value=result):
+            with self.assertRaisesRegex(golden.GoldenTemplateError, "malformed coverage"):
+                build_golden_template(source_root=self.source_root, target_root=self.target, source_commit="4" * 40)
+        self._assert_no_bootstrap_acceptance()
+
+    def test_missing_shared_framework_refuses_before_target_creation(self) -> None:
+        import kairos.golden as golden
+        with mock.patch("kairos.framework.source_distribution_root", return_value=None):
+            with self.assertRaisesRegex(golden.GoldenTemplateError, "explicit complete framework"):
+                build_golden_template(source_root=self.source_root, target_root=self.target, source_commit="8" * 40)
+        self.assertFalse(self.target.exists())
+
+    def test_incomplete_shared_root_refuses_before_target_creation(self) -> None:
+        import kairos.golden as golden
+        with self.assertRaises(golden.GoldenTemplateError):
+            build_golden_template(source_root=self.source_root, target_root=self.target,
+                                  source_commit="8" * 40, framework_root=self.source_fixture)
+        self.assertFalse(self.target.exists())
+
+    def test_shared_rule_template_and_broker_drift_refuses_before_materialization(self) -> None:
+        import kairos.golden as golden
+        from kairos.framework import source_distribution_root
+        authority = self.source_fixture / "framework"
+        golden.build_framework_distribution(source_root=source_distribution_root(),
+                                             target_root=authority, source_commit="authority-fixture")
+        build_golden_template(source_root=self.source_root, target_root=self.target,
+                              source_commit="8" * 40, framework_root=authority)
+        workspace = self.target / "kairos_workspace"
+        before = golden._source_hashes(workspace)
+        originals = [
+            "docs/LLM_LOOP_GOVERNANCE_INDEX.md",
+            "workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md",
+            "workspace/docs/EVIDENCE_BASED_AI_REVIEW.md",
+            "kairos/kairos_harness/templates/TASK_TEMPLATE.md",
+            "workshop/src/runtime_sync_workshop/guardian.py",
+        ]
+        for relative in originals:
+            with self.subTest(changed=relative):
+                path = authority / relative
+                data = path.read_bytes()
+                try:
+                    path.write_bytes(data + b"\nUnreviewed authority change.\n")
+                    with self.assertRaises(golden.GoldenTemplateError):
+                        golden.materialize_golden_seed(workspace)
+                finally:
+                    path.write_bytes(data)
+                self.assertFalse(database_path(workspace).exists())
+                self.assertFalse((workspace / "current.json").exists())
+                self.assertFalse((workspace / "backups").exists())
+                self.assertEqual(golden._source_hashes(workspace), before)
+        self.assertTrue(verify_golden_template(workspace)["framework_authority"]["verified"])
+
+    def test_shared_authority_change_during_export_creates_no_acceptance(self) -> None:
+        import kairos.golden as golden
+        from kairos.framework import source_distribution_root
+        authority = self.source_fixture / "framework"
+        golden.build_framework_distribution(source_root=source_distribution_root(),
+                                             target_root=authority, source_commit="authority-fixture")
+        original = golden.subprocess.run
+        child_exits = []
+        def changed(arguments, **kwargs):
+            result = original(arguments, **kwargs)
+            child_exits.append(result.returncode)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            path = authority / "workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md"
+            path.write_bytes(path.read_bytes() + b"\nUnreviewed concurrent method change.\n")
+            return result
+        with mock.patch.object(golden.subprocess, "run", side_effect=changed):
+            with self.assertRaises(golden.GoldenTemplateError):
+                build_golden_template(source_root=self.source_root, target_root=self.target,
+                                      source_commit="8" * 40, framework_root=authority)
+        self.assertEqual(child_exits, [0])
+        self._assert_no_bootstrap_acceptance()
+
+    def test_rebuild_cannot_bypass_stale_framework_authority(self) -> None:
+        import kairos.golden as golden
+        from kairos.framework import source_distribution_root
+        authority = self.source_fixture / "framework"
+        golden.build_framework_distribution(source_root=source_distribution_root(),
+                                             target_root=authority, source_commit="authority-fixture")
+        build_golden_template(source_root=self.source_root, target_root=self.target,
+                              source_commit="8" * 40, framework_root=authority)
+        workspace = self.target / "kairos_workspace"
+        path = authority / "workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md"
+        path.write_bytes(path.read_bytes() + b"\nUnreviewed method change before rebuild.\n")
+        from kairos.recovery import rebuild_derived_state
+        for route in ("cli", "direct"):
+            with self.subTest(route=route):
+                with self.assertRaises(golden.GoldenTemplateError):
+                    if route == "cli":
+                        result, code = execute(build_parser().parse_args(["rebuild-derived", "--workspace", str(workspace)]))
+                        self.fail("stale authority admitted by native rebuild: " + json.dumps({
+                            "exit_code": code, "verified": result.get("verified"),
+                            "database_created": database_path(workspace).exists(),
+                            "current_created": (workspace / "current.json").exists(),
+                        }))
+                    else:
+                        rebuild_derived_state(workspace)
+                self.assertFalse(database_path(workspace).exists())
+                self.assertFalse((workspace / "current.json").exists())
+                self.assertFalse((workspace / "backups").exists())
+
+    def test_preparation_does_not_authorize_another_process(self) -> None:
+        import kairos.golden as golden
+        original = golden._verify_golden_bootstrap
+        observations = []
+        def inspect_preparation(workspace, harness):
+            code = """
+import sys,json
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from kairos.governance import begin_cli_action
+from kairos.golden import GoldenTemplateError
+try:begin_cli_action(Path(sys.argv[2]),command_name='heartbeat',arguments={})
+except GoldenTemplateError as e:
+    if 'unfinished Golden preparation' not in str(e):raise
+    print(json.dumps({'refused':True}))
+else:raise RuntimeError('unrelated process received preparation admission')
+"""
+            # The native producer owns an OS byte lock; compare every other file exactly.
+            before = {p.relative_to(workspace).as_posix(): golden.sha256_bytes(p.read_bytes())
+                      for p in workspace.rglob("*")
+                      if p.is_file() and p != workspace / ".kairos/workspace.lock"}
+            child = subprocess.run([sys.executable, "-I", "-B", "-c", code,
+                                    str(harness), str(workspace)],
+                                   capture_output=True, text=True, timeout=60)
+            self.assertEqual(child.returncode, 0, child.stderr)
+            observations.append(json.loads(child.stdout))
+            after = {p.relative_to(workspace).as_posix(): golden.sha256_bytes(p.read_bytes())
+                     for p in workspace.rglob("*")
+                      if p.is_file() and p != workspace / ".kairos/workspace.lock"}
+            self.assertEqual(after, before)
+            return original(workspace, harness)
+        with mock.patch.object(golden, "_verify_golden_bootstrap", side_effect=inspect_preparation):
+            build_golden_template(source_root=self.source_root, target_root=self.target, source_commit="8" * 40)
+        self.assertEqual(observations, [{"refused": True}])
+        self.assertTrue(verify_golden_template(self.target / "kairos_workspace")["verified"])
+
+    def test_normal_command_cannot_use_stale_framework_authority(self) -> None:
+        import kairos.golden as golden
+        from kairos.framework import source_distribution_root
+        from kairos.governance import begin_cli_action
+        authority = self.source_fixture / "framework"
+        golden.build_framework_distribution(source_root=source_distribution_root(),
+                                             target_root=authority, source_commit="authority-fixture")
+        build_golden_template(source_root=self.source_root, target_root=self.target,
+                              source_commit="8" * 40, framework_root=authority)
+        workspace = self.target / "kairos_workspace"
+        result, code = execute(build_parser().parse_args([
+            "project-kickoff", "--workspace", str(workspace), "--spec-json", json.dumps(self._spec())
+        ]))
+        self.assertEqual(code, 0)
+        def observed():
+            return {p.relative_to(workspace).as_posix(): golden.sha256_bytes(p.read_bytes())
+                    for p in workspace.rglob("*") if p.is_file()}
+        before = observed()
+        path = authority / "workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md"
+        path.write_bytes(path.read_bytes() + b"\nUnreviewed method after kickoff.\n")
+        for route in ("cli", "direct"):
+            with self.subTest(route=route):
+                with self.assertRaises(golden.GoldenTemplateError):
+                    if route == "cli":
+                        execute(build_parser().parse_args(["heartbeat", "--workspace", str(workspace)]))
+                    else:
+                        begin_cli_action(workspace, command_name="heartbeat", arguments={})
+                self.assertEqual(observed(), before)
+
+    def test_unlisted_harness_file_refuses_before_materialization(self) -> None:
+        import kairos.golden as golden
+        build_golden_template(source_root=self.source_root, target_root=self.target, source_commit="8" * 40)
+        workspace = self.target / "kairos_workspace"
+        (self.target / "kairos_harness/unreviewed.note").write_bytes(b"Unknown source input")
+        with self.assertRaisesRegex(golden.GoldenTemplateError, "differs"):
+            golden.materialize_golden_seed(workspace)
+        self.assertFalse(database_path(workspace).exists())
+        self.assertFalse((workspace / "current.json").exists())
+        self.assertFalse((workspace / "backups").exists())
+
+    def test_missing_and_forged_binding_refuses_before_materialization(self) -> None:
+        import kairos.golden as golden
+        build_golden_template(source_root=self.source_root, target_root=self.target, source_commit="8" * 40)
+        workspace = self.target / "kairos_workspace"
+        path = self.target / "GOLDEN_TEMPLATE_MANIFEST.json"
+        original = path.read_bytes()
+        manifest = json.loads(original)
+        config_path = workspace / ".kairos/config.json"
+        original_config = config_path.read_bytes()
+        for variant in ("missing", "hash", "root", "unknown"):
+            with self.subTest(binding=variant):
+                try:
+                    candidate = json.loads(original)
+                    config = json.loads(original_config)
+                    if variant == "missing":
+                        candidate.pop("framework_authority")
+                    else:
+                        binding = candidate["framework_authority"]
+                        if variant == "hash":
+                            binding["files_sha256"] = "0" * 64
+                        elif variant == "root":
+                            binding["root"] = "absent-authority"
+                        else:
+                            binding["unknown"] = True
+                        config["framework_authority"] = binding
+                        config_path.write_text(json.dumps(config), encoding="utf-8", newline="\n")
+                        for row in candidate["files"]:
+                            if row["path"] == "kairos_workspace/.kairos/config.json":
+                                data = config_path.read_bytes()
+                                row.update(size=len(data), sha256=golden.sha256_bytes(data))
+                        candidate["files_sha256"] = golden._manifest_files_sha256(candidate["files"])
+                    path.write_text(json.dumps(candidate), encoding="utf-8", newline="\n")
+                    with self.assertRaises(golden.GoldenTemplateError):
+                        golden.materialize_golden_seed(workspace)
+                    self.assertFalse(database_path(workspace).exists())
+                    self.assertFalse((workspace / "current.json").exists())
+                    self.assertFalse((workspace / "backups").exists())
+                finally:
+                    path.write_bytes(original)
+                    config_path.write_bytes(original_config)
+        self.assertTrue(verify_golden_template(workspace)["framework_authority"]["verified"])
+
+    def _assert_exported_preflight_route(self, root: Path) -> None:
+        # Execute the shipped query from the shipped package, never the parent import.
+        code = """
+import sys,json
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from kairos.golden import GOLDEN_PREFLIGHT_QUERY,render_goal_prompt
+from kairos.cli import build_parser,execute
+payload,status=execute(build_parser().parse_args(['search',GOLDEN_PREFLIGHT_QUERY,'--limit','5']))
+if status:raise RuntimeError(payload)
+rendered=render_goal_prompt(Path(sys.argv[2]),'A bounded routing fixture')
+prompt=rendered['prompt']
+print(json.dumps({'query':GOLDEN_PREFLIGHT_QUERY,'prompt':prompt,'corpus':payload['corpus'],
+                  'routes':[[r['artifact_id'],r['section_id']] for r in payload['results']],
+                  'authority':rendered['verified_starter']['framework_authority']}))
+"""
+        child = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", code,
+             str(root / "kairos_harness"), str(root / "kairos_workspace")],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(child.returncode, 0, child.stderr)
+        observed = json.loads(child.stdout)
+        self.assertEqual(observed["corpus"], "framework")
+        self.assertTrue(observed["authority"]["verified"])
+        self.assertTrue((Path(observed["authority"]["root"]) / "workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md").is_file())
+        self.assertIn(
+            ["WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX", "s-preflight"], observed["routes"]
+        )
+        agents = (root / "AGENTS.md").read_text(encoding="utf-8")
+        for entry in (agents, observed["prompt"]):
+            self.assertIn(observed["query"], entry)
+            self.assertIn("docs/LLM_LOOP_GOVERNANCE_INDEX.md", entry)
+            self.assertIn("workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md", entry)
+            self.assertIn("workspace/docs/EVIDENCE_BASED_AI_REVIEW.md", entry)
+        self.assertIn("Human review", observed["prompt"])
+        self.assertIn("current kickoff authorization", observed["prompt"])
+        self.assertIn("Do not infer approval", observed["prompt"])
+        self.assertFalse((root / "kairos_workspace/.kairos/kairos.db").exists())
+        self.assertFalse((root / "kairos_workspace/current.json").exists())
+        normal = subprocess.run(
+            [sys.executable, "-I", "-c", code,
+             str(root / "kairos_harness"), str(root / "kairos_workspace")],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(normal.returncode, 0, normal.stderr)
+        self.assertTrue(json.loads(normal.stdout)["authority"]["verified"])
+        self.assertTrue(any((root / "kairos_harness/kairos/__pycache__").glob("*.pyc")),
+                        "ordinary isolated Python must actually create the cache fixture")
+        self.assertFalse((root / "kairos_workspace/.kairos/kairos.db").exists())
+
     def test_export_is_sanitized_source_only_and_kickoff_materializes_it(self) -> None:
         exported = build_golden_template(
             source_root=self.source_root,
@@ -106,6 +523,8 @@ class GoldenTemplateTests(unittest.TestCase):
         )
         self.assertTrue(exported["verified"])
         workspace = self.target / "kairos_workspace"
+        self._assert_bootstrap_proof(workspace)
+        self._assert_exported_preflight_route(self.target)
         self.assertTrue((workspace / ".kairos" / "golden_seal.json").is_file())
         self.assertTrue((workspace / "archive" / "ARCHIVE_L0001.md").is_file())
         self.assertTrue((self.target / ".gitattributes").is_file())
@@ -188,6 +607,8 @@ class GoldenTemplateTests(unittest.TestCase):
             source_commit="1" * 40,
         )
         workspace = self.target / "kairos_workspace"
+        self._assert_bootstrap_proof(workspace)
+        self._assert_exported_preflight_route(self.target)
         manifest = json.loads(
             (self.target / "GOLDEN_TEMPLATE_MANIFEST.json").read_text(encoding="utf-8")
         )

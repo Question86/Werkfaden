@@ -1,10 +1,15 @@
 from __future__ import annotations
 
 import json
+import os
+import copy
+import subprocess
+import sys
 import re
 import shutil
 import tempfile
 from pathlib import Path, PurePosixPath
+from contextvars import ContextVar
 from typing import Any
 
 from .backup import create_backup, verify_backup
@@ -52,9 +57,24 @@ _RELEASE_EXCLUDED_PREFIXES = (
 )
 
 
-ROOT_AGENTS = """# KAIROS Golden Template Contract
+GOLDEN_PREFLIGHT_QUERY = "Which rules and sources must an LLM check before each Werkfaden action?"
 
-Only kairos_harness/ and kairos_workspace/ are active product surfaces.
+
+ROOT_AGENTS = f"""# KAIROS Golden Template Contract
+
+The project workspace is kairos_workspace/; kairos_harness/ supplies its CLI.
+
+Before kickoff, from kairos_harness run
+`python -m kairos search "{GOLDEN_PREFLIGHT_QUERY}" --limit 5`
+without --workspace. Require the canonical
+WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-preflight result at
+docs/LLM_LOOP_GOVERNANCE_INDEX.md and follow its owning sources, including
+workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md and
+workspace/docs/EVIDENCE_BASED_AI_REVIEW.md. Resolve the exact framework root and
+read required owners there using the verified framework_authority.root returned by
+starter-check; these paths are framework-relative, not guessed project files. If that authority or required source access is unavailable, stop dependent
+work. An immutable search projection is routing evidence, not complete source
+verification or proof of host enforcement. This starter defines no separate method.
 
 The workspace is a source-only sealed starter. Before a project begins, run
 `starter-check` and generate a portable `/goal` prompt with `goal-prompt`. The prompt
@@ -63,9 +83,11 @@ governed `project-kickoff` command may materialize the seal, create the first go
 task, and open the next numbered loop. Do not edit runtime state, SQLite, generated
 routers, archives, or successor activation manually.
 
-After kickoff, every new Human material command is a KAIROS task request. Formulate and
-promote its task contract before project search, source inspection, implementation, or
-mutation. Use KAIROS metadata before bounded source inspection. Source documents own
+After kickoff, perform the index's fresh Search-and-Graph preflight before each
+substantive action. Framework-procedure Search may precede task creation; project
+Search uses the explicit project workspace. Every new Human material command is a
+KAIROS task request. Formulate and promote its task contract before project search,
+source inspection, implementation, or mutation. Use KAIROS metadata before bounded source inspection. Source documents own
 claims; SQLite and dynamic routers are derived.
 
 All active source, metadata, comments, tests, and documentation are English. Filesystem
@@ -88,6 +110,8 @@ cd kairos_harness
 python -m kairos starter-check --workspace ../kairos_workspace
 python -m kairos goal-prompt --workspace ../kairos_workspace --idea "Describe the project idea here"
 ```
+
+The canonical loop entry is defined by AGENTS.md; resolve it and its required framework sources before project work.
 
 The second command prints one English `/goal` prompt. Copy it unchanged into Codex or
 Claude Code. The LLM first formulates an explicit kickoff contract, then runs the
@@ -284,6 +308,126 @@ def _manifest_files_sha256(entries: list[dict[str, Any]]) -> str:
     return sha256_text(json_dumps(compact, pretty=False))
 
 
+_GOLDEN_PREPARATION_SCHEMA = "werkfaden-golden-authority-preparation/v1"
+_GOLDEN_BUILD_SCOPE: ContextVar[dict[str, Any] | None] = ContextVar("golden_build_scope", default=None)
+_GOLDEN_AUTHORITY_SCHEMA = "werkfaden-shared-framework-authority/v1"
+_GOLDEN_AUTHORITY_OWNERS = {
+    "docs/LLM_LOOP_GOVERNANCE_INDEX.md": "WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX",
+    "workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md": "KAIROS_HYPOTHESIS_TO_PATCH_LOOP",
+    "workspace/docs/EVIDENCE_BASED_AI_REVIEW.md": "WERKFADEN_EVIDENCE_BASED_AI_REVIEW",
+    "docs/CANONICAL_DOCUMENTS.md": "KAIROS_CANONICAL_DOCUMENTS",
+}
+_GOLDEN_AUTHORITY_HASHES = {
+    "files_sha256", "index_sha256", "manifest_sha256", "database_content_sha256",
+}
+
+
+def _framework_authority_snapshot(root: Path) -> dict[str, str]:
+    """Verify an explicit complete product; retain hashes, never another environment."""
+    from .framework import verify_framework_bundle
+    from .frontmatter import split_frontmatter
+
+    root = _checked_framework_path(root)
+    before = _framework_source_entries(root)
+    try:
+        bundle = verify_framework_bundle(source_root=root)
+        for relative, identity in _GOLDEN_AUTHORITY_OWNERS.items():
+            metadata = split_frontmatter((root / relative).read_text(encoding="utf-8")).metadata
+            if metadata.get("id") != identity or metadata.get("state") != "active":
+                raise GoldenTemplateError("shared framework method owner identity mismatch")
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise GoldenTemplateError(f"shared framework authority admission failed: {exc}") from exc
+    if not bundle["source_documents_verified"]:
+        raise GoldenTemplateError("shared framework authority has no verified Markdown sources")
+    if _framework_source_entries(root) != before:
+        raise GoldenTemplateError("shared framework authority changed during verification")
+    package = root / "kairos/kairos_harness/kairos"
+    return {
+        "files_sha256": _manifest_files_sha256(before),
+        "index_sha256": sha256_bytes((root / "docs/LLM_LOOP_GOVERNANCE_INDEX.md").read_bytes()),
+        "manifest_sha256": sha256_bytes((package / "framework_manifest.json").read_bytes()),
+        "database_content_sha256": bundle["database_content_sha256"],
+    }
+
+
+def _verify_harness_authority(harness: Path, authority: Path) -> None:
+    # The existing export contract deliberately canonicalizes declared text to LF.
+    expected = []
+    prefix = "kairos/kairos_harness/"
+    for entry in _framework_source_entries(authority):
+        if not entry["path"].startswith(prefix):
+            continue
+        relative = entry["path"][len(prefix):]
+        source = authority / entry["path"]
+        data = source.read_bytes()
+        if source.suffix.lower() in _LF_TEXT_SUFFIXES or source.name in _LF_TEXT_NAMES:
+            data = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")
+        expected.append({"path": relative, "size": len(data), "sha256": sha256_bytes(data)})
+    actual = []
+    def inspect(directory: Path) -> None:
+        for path in directory.iterdir():
+            _checked_framework_path(path)
+            if path.name in {"__pycache__", "_tmp", ".pytest_cache"} or path.name.endswith((".pyc", ".pyo")):
+                continue
+            if path.is_dir():
+                inspect(path)
+            elif path.is_file():
+                relative = path.relative_to(harness).as_posix()
+                if not _manifest_path_is_excluded(relative):
+                    data = path.read_bytes()
+                    actual.append({"path": relative, "size": len(data), "sha256": sha256_bytes(data)})
+            else:
+                raise GoldenTemplateError("exported harness contains a non-regular source")
+    _checked_framework_path(harness)
+    inspect(harness)
+    if sorted(actual, key=lambda e: e["path"]) != expected:
+        raise GoldenTemplateError("exported harness differs from its shared framework authority")
+
+
+def _verify_golden_framework_authority(workspace: Path, manifest: dict[str, Any]) -> dict[str, Any]:
+    binding = manifest.get("framework_authority")
+    if (not isinstance(binding, dict)
+            or set(binding) != {"schema", "root", *_GOLDEN_AUTHORITY_HASHES}
+            or binding.get("schema") != _GOLDEN_AUTHORITY_SCHEMA):
+        raise GoldenTemplateError("starter requires an explicit complete framework authority binding")
+    locator = binding.get("root")
+    if (not isinstance(locator, str) or not locator or len(locator.encode("utf-8")) > 4096
+            or "\\" in locator or ":" in locator
+            or PurePosixPath(locator).is_absolute()
+            or any(ord(c) < 32 for c in locator)):
+        raise GoldenTemplateError("shared framework root must be an explicit relative locator")
+    if any(not isinstance(binding.get(k), str) or not re.fullmatch(r"[0-9a-f]{64}", binding[k])
+           for k in _GOLDEN_AUTHORITY_HASHES):
+        raise GoldenTemplateError("shared framework authority binding has an invalid hash")
+    config = read_json(workspace / ".kairos/config.json")
+    if config.get("framework_authority") != binding:
+        raise GoldenTemplateError("starter configuration and manifest authority bindings differ")
+    root = _checked_framework_path(workspace / Path(*PurePosixPath(locator).parts))
+    actual = _framework_authority_snapshot(root)
+    if any(binding[k] != actual[k] for k in _GOLDEN_AUTHORITY_HASHES):
+        raise GoldenTemplateError("shared framework authority differs from the bound package")
+    _verify_harness_authority(workspace.parent / "kairos_harness", root)
+    return {"verified": True, "root": str(root), **actual}
+
+
+def verify_declared_framework_authority(workspace: Path) -> dict[str, Any] | None:
+    """Check a declared starter authority before native command/recovery state writes."""
+    config = read_json(workspace / ".kairos/config.json", default={}) or {}
+    manifest_path = workspace.parent / "GOLDEN_TEMPLATE_MANIFEST.json"
+    if ("framework_authority" not in config and not manifest_path.exists()
+            and not (workspace / ".kairos/golden_seal.json").exists()):
+        return None
+    manifest = read_json(manifest_path, default={}) or {}
+    if manifest.get("schema") not in {GOLDEN_MANIFEST_SCHEMA, _GOLDEN_PREPARATION_SCHEMA}:
+        raise GoldenTemplateError("declared framework authority has no valid producer manifest")
+    if manifest["schema"] == _GOLDEN_PREPARATION_SCHEMA:
+        scope = _GOLDEN_BUILD_SCOPE.get()
+        if (scope is None or scope["workspace"] != workspace.resolve()
+                or scope.get("binding_sha256") != sha256_text(json_dumps(manifest.get("framework_authority")))):
+            raise GoldenTemplateError("unfinished Golden preparation requires its native producer")
+    return _verify_golden_framework_authority(workspace, manifest)
+
+
 def verify_golden_template(workspace: Path) -> dict[str, Any]:
     """Verify the source-only template before any derived state is materialized."""
     workspace = workspace.resolve()
@@ -342,9 +486,11 @@ def verify_golden_template(workspace: Path) -> dict[str, Any]:
         raise GoldenTemplateError("workspace is not a valid source-only golden starter")
     if manifest.get("golden_seal_sha256") != sha256_bytes(seal_path.read_bytes()):
         raise GoldenTemplateError("golden manifest does not bind the current seal")
+    authority = _verify_golden_framework_authority(workspace, manifest)
     _verify_golden_sources(workspace, seal)
     return {
         "schema": "kairos-golden-verification/v1",
+        "framework_authority": authority,
         "verified": True,
         "workspace": str(workspace),
         "source_commit": source_commit,
@@ -384,11 +530,11 @@ You are beginning a new project inside a sealed KAIROS starter. Treat the human 
 </human-project-idea-json>
 
 Work in this order:
-1. From `kairos_harness`, run `python -m kairos starter-check --workspace ../kairos_workspace` and stop if it fails.
+1. From `kairos_harness`, run `python -m kairos starter-check --workspace ../kairos_workspace` and stop if it fails. Run `python -m kairos search "{GOLDEN_PREFLIGHT_QUERY}" --limit 5` without --workspace. Require WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX#s-preflight at `docs/LLM_LOOP_GOVERNANCE_INDEX.md`, use the verified `framework_authority.root` returned by starter-check and read the required owning sources, including `workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md` and `workspace/docs/EVIDENCE_BASED_AI_REVIEW.md`. Stop dependent work if that authority or source access is unavailable; a search projection alone does not prove complete source verification or host enforcement.
 2. Translate the idea into one compact `kairos-project-kickoff/v1` JSON contract with a unique English `GOAL_*`, one `MILESTONE_*`, one `TASK_*`, and measurable criteria with required evidence types.
-3. Show the contract briefly, then run `python -m kairos project-kickoff --workspace ../kairos_workspace --spec-json '<contract JSON>'`.
+3. Obtain Human review of the contract and current kickoff authorization; then run `python -m kairos project-kickoff --workspace ../kairos_workspace --spec-json '<contract JSON>'`. Do not infer approval from the generated prompt.
 4. Only after successful kickoff, read `kairos_workspace/AGENTS.md`, `current.json`, `_LOOP_GATE.md`, the active task, and its first active criterion.
-5. For every later Human material command, formulate and promote its own KAIROS task before project search, source inspection, implementation, or mutation. Use metadata search first; use a scoped source permit for deeper inspection; document evidence and close through the governed lifecycle.
+5. Before each substantive initialized-project action, follow the canonical index with fresh Search and Graph. Framework-procedure Search can precede task creation; project Search names the explicit workspace. For every later Human material command, formulate and promote its own KAIROS task before project search, source inspection, implementation, or mutation. Use scoped source permits for exact governed inspection; maintain evidence and documents in the same heartbeat and continue through the index-owned lifecycle.
 
 Support either Human-led or autonomous work, but never bypass task-first authority, metadata-first routing, evidence coverage, source ownership, or fail-closed finalization. Do not edit SQLite, generated routers, runtime state, archives, or the golden seal directly.
 """
@@ -632,11 +778,198 @@ def _tree_manifest(root: Path) -> list[dict[str, Any]]:
     return entries
 
 
+# Changed seed semantics or registered classes require a reviewed proof mapping.
+_GOLDEN_BOOTSTRAP_PROFILE = "52c2ba1bbbfd5dd7ac49c1a464e43d579594af7eed6a25df405085a2e34a14f2"
+_GOLDEN_SCHEMA_TYPES = ("archive", "bug", "code", "decision", "documentation", "gate",
+                        "report", "research", "router", "session", "task", "transaction")
+_GOLDEN_CRITERION_TESTS = {
+    "CRIT_KAIROS_001": (
+        "test_frontmatter_sections.FrontmatterSectionTests.test_generated_document_respects_first_window_contract",
+        "test_frontmatter_sections.FrontmatterSectionTests.test_missing_answer_target_fails",
+        "test_frontmatter_sections.FrontmatterSectionTests.test_typed_pointer_round_trip"),
+    "CRIT_KAIROS_002": (
+        "test_promotion_search.PromotionSearchTests.test_external_research_enters_the_same_heartbeat_search_graph",
+        "test_heartbeat_finalization.HeartbeatFinalizationTests.test_no_change_heartbeat_is_incremental_and_idempotent"),
+    "CRIT_KAIROS_003": (
+        "test_promotion_search.PromotionSearchTests.test_causal_question_returns_root_cause_and_depth_chain",),
+    "CRIT_KAIROS_004": (
+        "test_heartbeat_finalization.HeartbeatFinalizationTests.test_finalization_fails_closed_without_criterion_evidence",
+        "test_heartbeat_finalization.HeartbeatFinalizationTests.test_failed_archive_contract_event_is_superseded_on_retry",
+        "test_promotion_search.CriterionAcceptanceTests.test_success_report_without_acceptance_is_searchable_but_never_accepts"),
+}
+
+
+def _golden_contract_bindings(workspace: Path) -> dict[str, str]:
+    from .goals import criterion_contract_sha256
+    goal = read_json(workspace / "goals/GOAL_KAIROS_001.json")
+    profile = copy.deepcopy(goal)
+    profile["created_at"] = "2000-01-01T00:00:00Z"
+    if criterion_contract_sha256(profile, "CRIT_KAIROS_001") != _GOLDEN_BOOTSTRAP_PROFILE:
+        raise GoldenTemplateError("unsupported Golden seed contract: reviewed bootstrap proof mapping required")
+    return {criterion: criterion_contract_sha256(goal, criterion) for criterion in _GOLDEN_CRITERION_TESTS}
+
+
+def _golden_bootstrap_probe(workspace: Path) -> dict[str, Any]:
+    """Execute only in the fresh exported interpreter; never manufacture a PASS."""
+    import unittest
+    from .constants import DOCUMENT_TYPES, DOCUMENT_TYPE_AUTHORITIES, FIRST_WINDOW_BYTES
+    from .frontmatter import split_frontmatter
+    from .sections import parse_sections, validate_answer_targets
+    from .templates import render_document
+    from .cli import _all_documents
+    from .promoter import prepare_document
+
+    if tuple(sorted(DOCUMENT_TYPES)) != _GOLDEN_SCHEMA_TYPES:
+        raise GoldenTemplateError("unsupported Golden document classes: reviewed schema probes required")
+    contracts = _golden_contract_bindings(workspace)
+    base = split_frontmatter((workspace / "tasks/task_TASK_0001.md").read_text(encoding="utf-8")).metadata
+    schemas = []
+    for kind in _GOLDEN_SCHEMA_TYPES:
+        # In-memory grammar fixtures, not fabricated project/transaction results.
+        metadata = copy.deepcopy(base)
+        identity = "TASK_0001" if kind == "task" else "BOOTSTRAP_SCHEMA_" + kind.upper()
+        metadata.update(id=identity, type=kind, authority=sorted(DOCUMENT_TYPE_AUTHORITIES[kind])[0],
+                        state="ready", criteria=[], refs={},
+                        route="GOAL_KAIROS_001/MILESTONE_KAIROS_01/TASK_0001" +
+                              ("" if kind == "task" else "/" + identity),
+                        capsule="In-memory bootstrap grammar fixture.",
+                        claim_boundary="Schema and stable-anchor fixture only; no project or transaction result.",
+                        answers=[{"intent": "validation", "question": "Which schema probe is represented?",
+                                  "target": "s-proof"}],
+                        search_contract=[{"query": "Which schema probe is represented?",
+                                          "expected": identity + "#s-proof", "required_top_k": 1}])
+        text = render_document(metadata, "Bootstrap schema fixture", [
+            {"id": "s-proof", "title": "SCHEMA PROBE", "capsule": "Schema fixture only.",
+             "content": "This is an in-memory schema fixture, not a project outcome."}])
+        parsed = split_frontmatter(text)
+        sections = parse_sections(parsed.body, header_bytes=parsed.header_bytes)
+        validate_answer_targets(parsed.metadata, sections)
+        first = parsed.header_bytes + len(parsed.body.split('<a id="s-proof">', 1)[0].encode("utf-8"))
+        if first > FIRST_WINDOW_BYTES:
+            raise GoldenTemplateError("bootstrap schema exceeds the first read window")
+        schemas.append({"type": kind, "sha256": sha256_text(text), "first_section_byte": first})
+
+    promotions = []
+    database = KnowledgeDatabase(database_path(workspace))
+    connection = database.connect(read_only=True)
+    try:
+        for path in _all_documents(workspace):
+            document = prepare_document(path, workspace)
+            row = connection.execute(
+                "SELECT receipt_id FROM promotion_receipts WHERE artifact_id=? AND content_sha256=? "
+                "AND verified=1 ORDER BY created_at DESC LIMIT 1",
+                (document.frontmatter.metadata["id"], document.content_sha256)).fetchone()
+            if row is None:
+                raise GoldenTemplateError("bootstrap source lacks a matching verified promotion: " + document.relative_path)
+            promotions.append({"path": document.relative_path, "sha256": document.content_sha256,
+                               "receipt_id": row["receipt_id"]})
+    finally:
+        connection.close()
+    if not promotions:
+        raise GoldenTemplateError("bootstrap has no verified source promotions")
+    names = list(dict.fromkeys(name for group in _GOLDEN_CRITERION_TESTS.values() for name in group))
+    suite = unittest.defaultTestLoader.loadTestsFromNames(names)
+    class RecordedResult(unittest.TestResult):
+        def __init__(self):
+            super().__init__()
+            self.executed = []
+
+        def startTest(self, test):
+            self.executed.append(test.id())
+            super().startTest(test)
+
+    result = RecordedResult()
+    suite.run(result)
+    if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+            or result.unexpectedSuccesses or result.testsRun != len(names)
+            or result.executed != names):
+        problems = [(test.id(), detail[:1200]) for test, detail in result.failures + result.errors]
+        raise GoldenTemplateError("bootstrap verification did not completely pass: " +
+                                  json_dumps({"run": result.testsRun, "expected": len(names),
+                                              "skipped": len(result.skipped), "problems": problems}))
+    if _golden_contract_bindings(workspace) != contracts:
+        raise GoldenTemplateError("Golden seed contract changed during bootstrap verification")
+    return {"schema": "kairos-golden-bootstrap-proof/v1", "contracts": contracts,
+            "criterion_tests": {key: list(value) for key, value in _GOLDEN_CRITERION_TESTS.items()},
+            "tests_run": result.testsRun, "executed_test_ids": result.executed,
+            "schemas": schemas, "promotions": promotions,
+            "boundary": "Fixed seed bootstrap profile only. Declared-root metadata reconciliation remains; "
+                        "this is not the complete product test catalog, deployment or host enforcement."}
+
+
+def _verify_golden_bootstrap(workspace: Path, harness: Path) -> dict[str, Any]:
+    before = _tree_manifest(harness)
+    contracts = _golden_contract_bindings(workspace)
+    current = Path(__file__).read_text(encoding="utf-8")
+    if (harness / "kairos/golden.py").read_text(encoding="utf-8") != current:
+        raise GoldenTemplateError("exported Golden verifier differs from the executing source")
+    code = ("import sys,json;from pathlib import Path;"
+            "sys.path[:0]=[sys.argv[1],str(Path(sys.argv[1])/'tests')];"
+            "from kairos.golden import _golden_bootstrap_probe;"
+            "print(json.dumps(_golden_bootstrap_probe(Path(sys.argv[2])),sort_keys=True))")
+    try:
+        completed = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(harness), str(workspace)],
+                                   cwd=harness, capture_output=True, timeout=180)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise GoldenTemplateError("Golden bootstrap executor unavailable or timed out") from exc
+    if completed.returncode or len(completed.stdout) > 65536:
+        detail = completed.stderr.decode("utf-8", errors="replace")[-4000:]
+        raise GoldenTemplateError("Golden bootstrap executor failed: " + detail)
+    try:
+        proof = json.loads(completed.stdout)
+    except (ValueError, UnicodeError) as exc:
+        raise GoldenTemplateError("Golden bootstrap executor returned invalid evidence") from exc
+    expected = {key: list(value) for key, value in _GOLDEN_CRITERION_TESTS.items()}
+    executed = list(dict.fromkeys(name for group in expected.values() for name in group))
+    count = len(executed)
+    if (not isinstance(proof, dict) or not isinstance(proof.get("schemas"), list)
+            or not all(isinstance(row, dict) for row in proof["schemas"])
+            or not isinstance(proof.get("promotions"), list)
+            or not all(isinstance(row, dict) for row in proof["promotions"])):
+        raise GoldenTemplateError("Golden bootstrap executor returned malformed coverage")
+    if (proof.get("schema") != "kairos-golden-bootstrap-proof/v1"
+            or proof.get("contracts") != contracts or proof.get("criterion_tests") != expected
+            or type(proof.get("tests_run")) is not int or proof["tests_run"] != count
+            or proof.get("executed_test_ids") != executed
+            or [row.get("type") for row in proof.get("schemas", [])] != list(_GOLDEN_SCHEMA_TYPES)
+            or not proof.get("promotions")):
+        raise GoldenTemplateError("Golden bootstrap evidence does not cover the exact profile")
+    if _tree_manifest(harness) != before or _golden_contract_bindings(workspace) != contracts:
+        raise GoldenTemplateError("Golden source or seed contract changed during verification")
+    proof["package_sha256"] = _manifest_files_sha256(before)
+    return proof
+
+
 def build_golden_template(
     *,
     source_root: Path,
     target_root: Path,
     source_commit: str,
+    framework_root: Path | None = None,
+) -> dict[str, Any]:
+    """Produce one starter; partial authority cannot authorize an unrelated process."""
+    scope: dict[str, Any] = {"workspace": (target_root / "kairos_workspace").resolve()}
+    token = _GOLDEN_BUILD_SCOPE.set(scope)
+    try:
+        return _build_golden_template(source_root=source_root, target_root=target_root,
+                                      source_commit=source_commit, framework_root=framework_root)
+    except BaseException:
+        manifest = target_root / "GOLDEN_TEMPLATE_MANIFEST.json"
+        owned = scope.get("manifest_bytes")
+        if (owned is not None and not is_link_or_junction(manifest) and manifest.is_file()
+                and manifest.read_bytes() == owned):
+            manifest.unlink()
+        raise
+    finally:
+        _GOLDEN_BUILD_SCOPE.reset(token)
+
+
+def _build_golden_template(
+    *,
+    source_root: Path,
+    target_root: Path,
+    source_commit: str,
+    framework_root: Path | None = None,
 ) -> dict[str, Any]:
     source_root = source_root.resolve()
     target_root = target_root.resolve()
@@ -644,11 +977,29 @@ def build_golden_template(
         raise GoldenTemplateError(
             f"golden export target must be empty: {target_root}"
         )
+    from .framework import source_distribution_root
+    if framework_root is None:
+        framework_root = source_distribution_root()
+    if framework_root is None:
+        source_workspace = source_root / "kairos_workspace"
+        source_manifest = read_json(source_root / "GOLDEN_TEMPLATE_MANIFEST.json", default={}) or {}
+        framework_root = Path(_verify_golden_framework_authority(source_workspace, source_manifest)["root"])
+    framework_root = _checked_framework_path(framework_root)
+    authority = _framework_authority_snapshot(framework_root)
+    if target_root == framework_root or framework_root in target_root.parents:
+        raise GoldenTemplateError("starter target must be outside its shared framework authority")
+    try:
+        authority_locator = Path(os.path.relpath(framework_root, target_root / "kairos_workspace")).as_posix()
+    except ValueError as exc:
+        raise GoldenTemplateError("shared authority requires a supported relative root mapping") from exc
+    binding = {"schema": _GOLDEN_AUTHORITY_SCHEMA, "root": authority_locator, **authority}
     target_root.mkdir(parents=True, exist_ok=True)
     harness_source = source_root / "kairos_harness"
     if not harness_source.is_dir():
         raise GoldenTemplateError("source root does not contain kairos_harness")
     _copy_harness(harness_source, target_root / "kairos_harness")
+    _canonicalize_lf_text_tree(target_root / "kairos_harness")
+    _verify_harness_authority(target_root / "kairos_harness", framework_root)
     atomic_write_text(target_root / "AGENTS.md", ROOT_AGENTS)
     atomic_write_text(target_root / "README.md", ROOT_README)
     atomic_write_text(target_root / "LICENSE", ROOT_LICENSE)
@@ -660,82 +1011,106 @@ def build_golden_template(
     config_path = workspace / ".kairos" / "config.json"
     config = read_json(config_path)
     config["inspection_root"] = ".."
+    config["framework_authority"] = binding
     atomic_write_json(config_path, config)
+    # The same canonical manifest carries preparation identity; it is not a sealed starter.
+    # No missing-manifest exemption is needed by normal command admission during bootstrap.
+    atomic_write_json(target_root / "GOLDEN_TEMPLATE_MANIFEST.json", {
+        "schema": _GOLDEN_PREPARATION_SCHEMA,
+        "framework_authority": binding,
+    })
+    build_scope = _GOLDEN_BUILD_SCOPE.get()
+    if build_scope is None or build_scope["workspace"] != workspace:
+        raise GoldenTemplateError("Golden preparation has no matching native producer scope")
+    build_scope["binding_sha256"] = sha256_text(json_dumps(binding))
+    build_scope["manifest_bytes"] = (target_root / "GOLDEN_TEMPLATE_MANIFEST.json").read_bytes()
 
     from .cli import build_parser, execute
 
-    goal = read_json(workspace / "goals" / "GOAL_KAIROS_001.json")
-    criteria = [item["id"] for item in goal["milestones"][0]["criteria"]]
-    report_args = build_parser().parse_args(
-        [
-            "new-report",
-            "--workspace",
-            str(workspace),
-            "--id",
-            "REPORT_GOLDEN_BOOTSTRAP_L001_V01",
-            "--task",
-            "TASK_0001",
-            "--title",
-            "Golden starter bootstrap verification",
-            "--outcome",
-            "The generic KAIROS starter passed its deterministic bootstrap checks.",
-            "--work",
-            "Validated the starter architecture, heartbeat, metadata projection, archive gate, and recovery boundary.",
-            "--evidence",
-            "The harness regression suite and clean-room template tests own executable proof; this generic report supplies the seed goal evidence classes.",
-            "--goal",
-            "GOAL_KAIROS_001",
-            "--milestone",
-            "MILESTONE_KAIROS_01",
-            "--criteria",
-            ",".join(criteria),
-            "--state",
-            "success",
-            "--mode",
-            "verify",
-        ]
-    )
-    report_result, report_code = execute(report_args)
-    if report_code:
-        raise GoldenTemplateError(f"golden bootstrap report failed: {report_result}")
-    query_result, query_code = execute(
-        build_parser().parse_args(
+    from .locking import workspace_write_lock
+
+    with workspace_write_lock(workspace):
+        goal = read_json(workspace / "goals" / "GOAL_KAIROS_001.json")
+        criteria = [item["id"] for item in goal["milestones"][0]["criteria"]]
+        proof = _verify_golden_bootstrap(workspace, target_root / "kairos_harness")
+        if _framework_authority_snapshot(framework_root) != authority:
+            raise GoldenTemplateError("shared framework authority changed before bootstrap acceptance")
+        report_args = build_parser().parse_args(
             [
-                "search",
+                "new-report",
                 "--workspace",
                 str(workspace),
+                "--id",
+                "REPORT_GOLDEN_BOOTSTRAP_L001_V01",
+                "--task",
+                "TASK_0001",
+                "--title",
+                "Golden starter bootstrap verification",
+                "--outcome",
+                "The fixed four-criterion Golden bootstrap profile passed its executed source-bound checks.",
+                "--work",
+                "Executed registered-type schemas, native promotion checks and the criterion-specific regression catalog in a fresh exported interpreter.",
+                "--evidence",
+                "Executed bootstrap proof; its fixed profile is not full product or deployment acceptance.\n\n" + chr(96)*3 + "json\n" + json_dumps(proof) + "\n" + chr(96)*3,
+                "--goal",
+                "GOAL_KAIROS_001",
+                "--milestone",
+                "MILESTONE_KAIROS_01",
+                "--criteria",
+                ",".join(criteria),
+                *[argument for criterion in proof["contracts"] for argument in ("--accept-criterion", criterion)],
+                "--state",
+                "success",
                 "--mode",
-                "breadth",
-                "--limit",
-                "5",
-                "How is KAIROS organized and what should I read first?",
+                "verify",
             ]
         )
-    )
-    if (
-        query_code
-        or query_result.get("primary", {}).get("artifact_id")
-        != "KAIROS_STARTER_ARCHITECTURE"
-    ):
-        raise GoldenTemplateError("starter architecture search contract did not rank first")
-    close_result, close_code = execute(
-        build_parser().parse_args(
-            ["close-task", "--workspace", str(workspace), "--id", "TASK_0001"]
+        report_result, report_code = execute(report_args)
+        if report_code:
+            raise GoldenTemplateError(f"golden bootstrap report failed: {report_result}")
+        query_result, query_code = execute(
+            build_parser().parse_args(
+                [
+                    "search",
+                    "--workspace",
+                    str(workspace),
+                    "--mode",
+                    "breadth",
+                    "--limit",
+                    "5",
+                    "How is KAIROS organized and what should I read first?",
+                ]
+            )
         )
-    )
-    if close_code:
-        raise GoldenTemplateError(f"golden bootstrap task closure failed: {close_result}")
-    finalization, finalization_code = execute(
-        build_parser().parse_args(["finalize", "--workspace", str(workspace)])
-    )
-    if finalization_code or finalization.get("status") != "FINALIZED":
-        raise GoldenTemplateError(f"golden bootstrap finalization failed: {finalization}")
+        if (
+            query_code
+            or query_result.get("primary", {}).get("artifact_id")
+            != "KAIROS_STARTER_ARCHITECTURE"
+        ):
+            raise GoldenTemplateError("starter architecture search contract did not rank first")
+        close_result, close_code = execute(
+            build_parser().parse_args(
+                ["close-task", "--workspace", str(workspace), "--id", "TASK_0001"]
+            )
+        )
+        if close_code:
+            raise GoldenTemplateError(f"golden bootstrap task closure failed: {close_result}")
+        finalization, finalization_code = execute(
+            build_parser().parse_args(["finalize", "--workspace", str(workspace)])
+        )
+        if finalization_code or finalization.get("status") != "FINALIZED":
+            raise GoldenTemplateError(f"golden bootstrap finalization failed: {finalization}")
     _canonicalize_lf_text_tree(target_root)
+    if _manifest_files_sha256(_tree_manifest(target_root / "kairos_harness")) != proof["package_sha256"]:
+        raise GoldenTemplateError("exported source changed after bootstrap proof")
     seal = create_golden_seal(workspace, source_commit=source_commit)
     _strip_derived_runtime(workspace)
     entries = _tree_manifest(target_root)
+    if _framework_authority_snapshot(framework_root) != authority:
+        raise GoldenTemplateError("shared framework authority changed during starter export")
     manifest = {
         "schema": GOLDEN_MANIFEST_SCHEMA,
+        "framework_authority": binding,
         "source_commit": source_commit,
         "workspace_id": "KAIROS_GOLDEN_STARTER",
         "golden_loop": seal["loop"],
@@ -754,6 +1129,7 @@ def build_golden_template(
         "created_at": utc_now(),
     }
     atomic_write_json(target_root / "GOLDEN_TEMPLATE_MANIFEST.json", manifest)
+    build_scope["manifest_bytes"] = (target_root / "GOLDEN_TEMPLATE_MANIFEST.json").read_bytes()
     verification = verify_golden_template(workspace)
     return {
         "schema": "kairos-golden-export/v1",

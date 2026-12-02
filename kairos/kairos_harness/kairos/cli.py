@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import json
 import re
 import sys
@@ -19,12 +20,14 @@ from .golden import (
     render_goal_prompt,
     verify_golden_template,
 )
-from .goals import coverage_report, validate_goal
+from .goals import reconcile_goal_files, coverage_report, validate_goal, criterion_contract_sha256
 from .graph import DEFAULT_GRAPH_ROWS, run_graph_query
 from .governance import (
     COMMAND_PHASES,
     assert_command_classification,
     attribute_quarantined_changes,
+    authorized_task_transition,
+    last_task_handoff,
     begin_cli_action,
     enable_governance,
     finish_cli_action,
@@ -37,7 +40,8 @@ from .heartbeat import finalize_workspace, run_heartbeat, status_report
 from .health import health_audit
 from .locking import workspace_write_lock
 from .loops import kickoff_project, start_new_loop
-from .promoter import prepare_document, prepare_rendered_document, promote_many
+from .references import parse_reference
+from .promoter import _prepare_document_text, prepare_document, prepare_rendered_document, promote_many
 from .reconcile import reconcile_documents
 from .recovery import rebuild_derived_state
 from .search import search_database
@@ -57,7 +61,7 @@ from .templates import (
     research_document,
     task_document,
 )
-from .util import atomic_write_json, atomic_write_text, json_dumps, read_json, resolve_workspace_path, utc_now
+from .util import atomic_write_json, atomic_write_text, json_dumps, read_json, resolve_workspace_path, sha256_text, utc_now
 from .workspace import database_path, initialize_workspace, load_config
 
 
@@ -89,7 +93,9 @@ def _require_id(value: str, prefix: str) -> str:
 
 
 def _print(payload: Any) -> None:
-    print(json_dumps(payload), end="")
+    # JSON escapes preserve every Unicode code point even on a Windows stdout
+    # that cannot encode the source text after its one-use permit was consumed.
+    print(json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True))
 
 
 def _all_documents(workspace: Path) -> list[Path]:
@@ -250,6 +256,10 @@ def build_parser() -> argparse.ArgumentParser:
     source_permit.add_argument("--pattern", action="append", required=True)
     source_permit.add_argument("--reason", required=True)
     source_permit.add_argument("--ttl-seconds", type=int, default=300)
+    source_permit.add_argument("--offset", type=int, default=0,
+                               help="Continue at the previous source-search next_offset with a fresh permit")
+    source_permit.add_argument("--expected-scope-sha256", default=None,
+                               help="Previous source-search scope hash; required for every continuation")
     source_permit.add_argument(
         "--emergency",
         action="store_true",
@@ -447,6 +457,7 @@ def build_parser() -> argparse.ArgumentParser:
     new_report.add_argument("--goal", required=True)
     new_report.add_argument("--milestone", required=True)
     new_report.add_argument("--criteria", default="")
+    new_report.add_argument("--accept-criterion", action="append", default=[], help="explicitly accept this declared criterion against the current semantic goal contract; requires success and evidence")
     new_report.add_argument("--state", choices=("partial", "success", "failed", "blocked"), default="partial")
     new_report.add_argument("--mode", choices=("work", "depth", "breadth", "breathe", "verify"), default="verify")
 
@@ -520,6 +531,16 @@ def build_parser() -> argparse.ArgumentParser:
     new_research.add_argument("--state", choices=("partial", "success", "blocked"), default="partial")
     new_research.add_argument("--mode", choices=("work", "depth", "breadth", "breathe", "verify"), default="breadth")
 
+    for command_name in ("supersede-task", "reopen-task"):
+        transition = sub.add_parser(command_name, help="Promote one governed, reversible task handoff revision")
+        transition.add_argument("--workspace", required=True)
+        transition.add_argument("--id", required=True)
+        transition.add_argument("--reason", required=True)
+        transition.add_argument("--expected-revision", type=int, help="Bind a retry or a new handoff after reopening")
+        if command_name == "supersede-task":
+            transition.add_argument("--successor", required=True)
+            transition.add_argument("--active-criterion", help="Successor criterion when retiring the selected task")
+
     close_task = sub.add_parser("close-task", help="Close an evidenced task and promote its closure in the same heartbeat")
     close_task.add_argument("--workspace", required=True)
     close_task.add_argument("--id", required=True)
@@ -536,6 +557,277 @@ GOVERNED_COMMANDS = set(COMMAND_PHASES)
 MUTATING_COMMANDS = set(GOVERNED_COMMANDS)
 assert_command_classification(GOVERNED_COMMANDS)
 SOURCE_ONLY_STARTER_COMMANDS = {"starter-check", "goal-prompt"}
+
+
+def _transition_proof(connection, task_id, digest):
+    trigger = f"task-transition:{task_id}:{digest}"
+    row = connection.execute(
+        """SELECT receipt_json FROM heartbeat_receipts WHERE verified=1
+           AND json_extract(receipt_json,'$.trigger')=? ORDER BY sequence LIMIT 1""", (trigger,)
+    ).fetchone()
+    return json.loads(row["receipt_json"]) if row else None
+
+
+def _promoted_receivers(connection, workspace, predecessor, successor, prior_revision, contract_sections):
+    """Check all prospective open owners, including open tasks in another goal."""
+    local = predecessor["workspace"]
+    rows = connection.execute(
+        """SELECT artifact_id,path,state,document_type,metadata_json FROM artifacts
+           WHERE document_type IN ('task','bug') AND workspace_id=?""", (local,)
+    )
+    artifacts = {row["artifact_id"]: {**dict(row), "meta": json.loads(row["metadata_json"])} for row in rows}
+    by_path = {row["path"]: key for key, row in artifacts.items()}
+    old = predecessor["id"]
+    closed = {"completed", "success", "superseded", "finalized"}
+    open_scopes = {(row["goal_id"], row["milestone_id"]) for row in connection.execute(
+        """SELECT g.goal_id,m.milestone_id FROM goals g JOIN milestones m ON g.goal_id=m.goal_id
+           WHERE g.state NOT IN ('completed','superseded') AND m.state NOT IN ('completed','superseded')""")}
+    open_tasks = {key: row for key, row in artifacts.items()
+                  if key != old and row["document_type"] == "task" and row["state"] not in closed
+                  and (row["meta"].get("goal"), row["meta"].get("milestone")) in open_scopes}
+    if successor not in open_tasks:
+        raise ValueError("successor must be a distinct, promoted open task")
+    target = open_tasks[successor]
+    if target["meta"].get("refs", {}).get("superseded_by"):
+        raise ValueError("successor has a conflicting effective successor or cycle")
+    _validate_new_artifact_scope(workspace, task_id=successor, goal_id=target["meta"]["goal"],
+                                 milestone_id=target["meta"]["milestone"], criteria=target["meta"]["criteria"])
+    bugs = {key for key, row in artifacts.items()
+            if row["document_type"] == "bug" and row["meta"].get("task") == old}
+    trackers = {}
+    anchors = []
+    for edge in connection.execute(
+        """SELECT r.*,s.body,s.title FROM relations r JOIN artifacts a ON a.artifact_id=r.source_artifact_id
+           LEFT JOIN sections s ON s.artifact_id=r.source_artifact_id AND s.section_id=r.source_section_id
+           WHERE a.workspace_id=? AND a.document_type IN ('task','bug')""", (local,)
+    ):
+        source = edge["source_artifact_id"]
+        dest = by_path.get(edge["target_path"])
+        if source == old and dest in artifacts and artifacts[dest]["document_type"] == "bug":
+            bugs.add(dest)
+        if dest == old and artifacts[source]["document_type"] == "bug":
+            bugs.add(source)
+        claimed = edge["target_artifact_id"]
+        if claimed and claimed != dest and (claimed in artifacts or dest in artifacts) and (
+            source in {old, successor} or old in {dest, claimed}
+            or (source in open_tasks and edge["predicate"] == "tracks")
+        ):
+            raise ValueError(f"unresolved handoff reference from {source}: {claimed}")
+        anchor = edge["source_section_id"] or ""
+        is_handoff = anchor == "s-handoff" or anchor.startswith("s-handoff-") or re.search(
+            r"\b(handoff|handover|inherited findings)\b", edge["title"] or "", re.IGNORECASE,
+        )
+        if claimed != dest or not anchor or not is_handoff:
+            continue
+        if source == successor and dest == old and edge["predicate"] == "supersedes":
+            if edge["version"] not in ("dynamic", str(prior_revision)):
+                raise ValueError("stale supersedes pointer")
+            prose = re.sub(r"\[ref:[^\]]+\]", "", edge["body"] or "")
+            if not any(line.strip() for line in prose.splitlines() if not line.startswith(">")):
+                raise ValueError("successor handoff must describe the inherited findings")
+            anchors.append(edge["source_section_id"])
+        if (source in open_tasks and edge["predicate"] == "tracks" and dest in artifacts
+                and edge["version"] in ("dynamic", str(artifacts[dest]["meta"]["revision"]))):
+            trackers.setdefault(dest, set()).add(source)
+    if len(anchors) != 1:
+        raise ValueError("require one anchored supersedes pointer from successor to predecessor")
+    bug_owners = {}
+    for bug in sorted(bugs):
+        row = artifacts[bug]
+        if row["state"] in {"resolved", "completed", "superseded", "finalized"}:
+            continue
+        if row["state"] not in {"active", "blocked"} or not trackers.get(bug):
+            raise ValueError(f"missing verified open bug receiver or state: {bug}")
+        bug_owners[bug] = sorted(trackers[bug])
+    criteria = {}
+    owners = {row["criterion_id"]: (row["goal_id"], row["milestone_id"]) for row in connection.execute(
+        """SELECT c.criterion_id,m.goal_id,c.milestone_id FROM criteria c
+           JOIN milestones m ON m.milestone_id=c.milestone_id""")}
+    named = set(predecessor["criteria"])
+    for section in contract_sections:
+        if not section.section_id.startswith("s-task-transition-r"):
+            named.update(re.findall(r"\bCRIT_[A-Z0-9_]+(?:[.:-][A-Z0-9_]+)*", section.body))
+    for criterion in sorted(named):
+        if criterion not in owners:
+            raise ValueError(f"unresolved task criterion: {criterion}")
+        criteria[criterion] = sorted(key for key, row in open_tasks.items()
+                                    if (row["meta"].get("goal"), row["meta"].get("milestone")) == owners[criterion]
+                                    and criterion in row["meta"].get("criteria", []))
+    missing = [key for key, owners in criteria.items() if not owners]
+    if missing:
+        raise ValueError("no remaining open owner for criteria: " + ", ".join(sorted(missing)))
+    return target, anchors[0], bug_owners, criteria
+
+
+def _render_task_handoff(document, metadata, handoff):
+    revision = metadata["revision"]
+    anchor = f"s-task-transition-r{revision}"
+    title = ("Task handoff" if handoff["command"] == "supersede-task" else "Task reopened") + f" (revision {revision})"
+    body = document.frontmatter.body
+    first = re.search(r'(?m)^<a id="s-[^"]+"></a>', body)
+    if first is None:
+        raise ValueError("expected an anchored task contract")
+    entry = f"- [{title}](#{anchor})\n\n"
+    body = body[:first.start()] + entry + body[first.start():]
+    summary = ("Work continues under " + handoff["successor"] if handoff["command"] == "supersede-task"
+               else "The prior open state is restored")
+    data = json.dumps(handoff, ensure_ascii=True, sort_keys=True)
+    section = (f'\n<a id="{anchor}"></a>\n## {title}\n\n> Capsule: {summary}.\n\n'
+               + "\x60\x60\x60json\n" + data + "\n\x60\x60\x60\n")
+    # Retain task-specific TOML and immutable graph metadata verbatim.
+    header = document.frontmatter.raw_header
+    root, separator, tables = header.partition("\n[")
+    for key in ("revision", "state", "updated_at"):
+        pattern = rf"(?m)^(\s*{key}\s*=\s*)(?:[^#\n]+?)(\s*(?:#[^\n]*)?)$"
+        root, count = re.subn(pattern, lambda match: match[1] + json.dumps(metadata[key]) + match[2], root, count=1)
+        if count != 1:
+            raise ValueError(f"cannot update task header field {key}")
+    header = root + separator + tables
+    ref = metadata.get("refs", {}).get("superseded_by")
+    table = re.search(r"(?m)^\[refs\][ \t]*(?:#[^\n]*)?$", header)
+    if table:
+        end = re.search(r"\n[ \t]*\[", header[table.end():])
+        stop = table.end() + end.start() if end else len(header)
+        content = re.sub(r"(?m)^[ \t]*superseded_by\s*=[^\n]*\n?", "", header[table.end():stop])
+        if ref:
+            content = "\nsuperseded_by = " + json.dumps(ref) + content
+        header = header[:table.end()] + content + header[stop:]
+    elif ref:
+        header += "\n\n[refs]\nsuperseded_by = " + json.dumps(ref)
+    return "+++\n" + header + "\n+++\n" + body + ("" if body.endswith("\n") else "\n") + section
+
+
+def _change_task_state(args, workspace):
+    task = _require_id(args.id, "TASK")
+    cmd = args.command
+    successor = _require_id(args.successor, "TASK") if cmd == "supersede-task" else None
+    reason = args.reason.strip()
+    if not reason:
+        raise ValueError("a nonblank --reason is required")
+    wanted = {"command": cmd, "reason": reason, "successor": successor,
+              "criterion": getattr(args, "active_criterion", None)}
+    database = _database(workspace)
+    config = load_config(workspace)
+    runtime = read_json(workspace / ".kairos" / "runtime_state.json")
+    if runtime.get("lifecycle") == "FINALIZED":
+        raise ValueError("workspace is finalized")
+    path = workspace / "tasks" / f"task_{task}.md"
+    document = prepare_document(path, workspace)
+    current = document.frontmatter.metadata
+    if current["id"] != task or current["type"] != "task" or current.get("task") != task or current["workspace"] != config["workspace_id"]:
+        raise ValueError("expected an owned task at its canonical path")
+    last = last_task_handoff(document)
+    same_request = last.get("request") == wanted and last.get("revision") == current["revision"]
+    goal_changes = reconcile_goal_files(workspace)
+    changes = reconcile_documents(workspace, verify_content_hashes=True)
+    if goal_changes.changed or goal_changes.missing or changes.missing or any(database.pending_counts()):
+        raise ValueError("task transition requires clean goals and verified promotion state")
+    from .constants import DYNAMIC_CANONICAL_FILES
+    if any(p.resolve() != path.resolve() and p.relative_to(workspace).as_posix() not in DYNAMIC_CANONICAL_FILES
+           for p in changes.changed):
+        raise ValueError("unpromoted workspace changes prevent a verified handoff")
+    with closing(database.connect(read_only=True)) as connection:
+        old = connection.execute(
+            "SELECT revision,content_sha256,path,metadata_json FROM artifacts WHERE artifact_id=? AND document_type='task'",
+            (task,),
+        ).fetchone()
+        if not old or old["path"] != document.relative_path:
+            raise ValueError("predecessor must be promoted at its declared path")
+        previous = json.loads(old["metadata_json"])
+        old_hash = old["content_sha256"]
+        prior_revision = old["revision"]
+        if same_request:
+            if args.expected_revision is not None and args.expected_revision != last["source_revision"]:
+                raise ValueError("stale expected revision")
+            proof = _transition_proof(connection, task, document.content_sha256)
+            if proof and old_hash == document.content_sha256:
+                return {"task": task, "revision": current["revision"], "heartbeat": proof, "replayed": True}, 0
+            # A prior governed action can leave exactly these candidate bytes after interruption.
+            row = connection.execute(
+                """SELECT p.scope_json FROM action_permits p JOIN governed_action_receipts a ON a.permit_id=p.permit_id
+                   WHERE a.command_name=? AND p.workspace_id=? AND
+                   json_extract(p.scope_json,'$.task_transition.candidate')=? AND
+                   json_extract(p.scope_json,'$.task_transition.task')=? LIMIT 1""",
+                (cmd, config["workspace_id"], document.content_sha256, task),
+            ).fetchone()
+            if not row:
+                raise ValueError("cannot resume an unbound handoff")
+            original = json.loads(row["scope_json"])["task_transition"]
+            old_hash, prior_revision = original["before"], original["revision"]
+            base = connection.execute(
+                "SELECT metadata_json FROM artifact_revisions WHERE artifact_id=? AND revision=? AND content_sha256=?",
+                (task, prior_revision, old_hash),
+            ).fetchone()
+            if not base or old["content_sha256"] not in (old_hash, document.content_sha256):
+                raise ValueError("transition source does not match the previously bound revision")
+            previous = json.loads(base["metadata_json"])
+        else:
+            if old_hash != document.content_sha256:
+                raise ValueError("unpromoted predecessor bytes")
+            if args.expected_revision is not None and args.expected_revision != prior_revision:
+                raise ValueError("stale expected revision")
+            if cmd == "supersede-task" and last.get("command") == "reopen-task" and args.expected_revision is None:
+                raise ValueError("a new supersession after reopening requires --expected-revision")
+        selection = {key: runtime.get(key) for key in ("active_goal", "active_milestone", "active_task", "active_criterion")}
+        if same_request:
+            selection = original["selection"]
+        updated = dict(previous)
+        refs = dict(previous.get("refs", {}))
+        handoff = {"command": cmd, "request": wanted, "source_revision": prior_revision, "before": old_hash,
+                   "revision": prior_revision + 1, "prior_state": previous["state"], "successor": successor}
+        if successor is not None:
+            if previous["state"] not in {"active", "blocked"} or successor == task:
+                raise ValueError("supersession requires an open predecessor and a distinct successor")
+            target, anchor, bugs, criteria = _promoted_receivers(connection, workspace, previous, successor, prior_revision, document.sections)
+            handoff.update(bugs=bugs, criteria=criteria)
+            if selection["active_task"] == task or (same_request and wanted["criterion"]):
+                if wanted["criterion"] not in target["meta"]["criteria"]:
+                    raise ValueError("selected predecessor requires a valid --active-criterion on the successor")
+                selection = {"active_goal": target["meta"]["goal"], "active_milestone": target["meta"]["milestone"],
+                             "active_task": successor, "active_criterion": wanted["criterion"]}
+            elif wanted["criterion"]:
+                raise ValueError("--active-criterion only routes a selected predecessor")
+            refs["superseded_by"] = pointer(target["path"], section=anchor, artifact_id=successor,
+                                           version=str(target["meta"]["revision"]), relation="next",
+                                           tags=("superseded_by",), source=cmd)
+            updated["state"] = "superseded"
+        else:
+            if previous["state"] != "superseded" or "superseded_by" not in refs:
+                raise ValueError("reopening requires a superseded task with its successor reference")
+            supersession = last if not same_request else last["supersession"]
+            if supersession.get("command") != "supersede-task" or supersession.get("prior_state") not in {"active", "blocked"}:
+                raise ValueError("previous open state unavailable")
+            target_ref = parse_reference(refs["superseded_by"][5:-1])
+            target = connection.execute("SELECT path FROM artifacts WHERE artifact_id=? AND document_type='task'",
+                                        (target_ref.target_id,)).fetchone()
+            if (not target or target["path"] != target_ref.target_path or target_ref.relation != "next"
+                    or target_ref.target_id != supersession["successor"]):
+                raise ValueError("unresolved supersession revision or successor")
+            _validate_new_artifact_scope(workspace, task_id=task, goal_id=previous["goal"],
+                                         milestone_id=previous["milestone"], criteria=previous["criteria"])
+            handoff["supersession"] = {key: supersession[key] for key in ("command","revision","successor","prior_state")}
+            updated["state"] = supersession["prior_state"]
+            del refs["superseded_by"]
+    if same_request:
+        if handoff != last or updated["state"] != current["state"] or refs != current.get("refs", {}):
+            raise ValueError("handoff inputs changed since interrupted transition")
+        text = document.text
+    else:
+        updated.update(refs=refs, revision=prior_revision + 1, updated_at=utc_now())
+        text = _render_task_handoff(document, updated, handoff)
+        if split_frontmatter(text).metadata != updated:
+            raise ValueError("cannot preserve all task header fields")
+        _prepare_document_text(path, workspace, text, size=len(text.encode("utf-8")))
+    digest = sha256_text(text)
+    binding = {"command": cmd, "task": task, "workspace": current["workspace"], "path": document.relative_path,
+               "revision": prior_revision, "before": old_hash, "candidate": digest, "selection": selection,
+               "select_successor": successor is not None and wanted["criterion"] is not None}
+    with authorized_task_transition(database, args._governance_action_id, binding):
+        if not same_request:
+            atomic_write_text(path, text)
+        heartbeat = run_heartbeat(workspace, requested_mode="verify", changed_paths=[document.relative_path],
+                                  trigger=f"task-transition:{task}:{digest}")
+    return {"task": task, "revision": prior_revision + 1, "heartbeat": heartbeat}, 0 if heartbeat["verified"] else 2
 
 
 def _write_new_artifact(workspace: Path, path: Path, text: str) -> None:
@@ -784,6 +1076,7 @@ def _execute_unlocked(args: argparse.Namespace, workspace: Path) -> tuple[Any, i
                 reason=args.reason,
                 metadata_error=observed_error,
                 ttl_seconds=args.ttl_seconds,
+                offset=args.offset, expected_scope_sha256=args.expected_scope_sha256,
             )
             return result, 0
         try:
@@ -798,6 +1091,7 @@ def _execute_unlocked(args: argparse.Namespace, workspace: Path) -> tuple[Any, i
                 reason=args.reason,
                 metadata_error=args.metadata_error or f"{type(exc).__name__}: {exc}",
                 ttl_seconds=args.ttl_seconds,
+                offset=args.offset, expected_scope_sha256=args.expected_scope_sha256,
             )
             return result, 0
         result = issue_source_permit(
@@ -809,6 +1103,7 @@ def _execute_unlocked(args: argparse.Namespace, workspace: Path) -> tuple[Any, i
             patterns=args.pattern,
             reason=args.reason,
             ttl_seconds=args.ttl_seconds,
+            offset=args.offset, expected_scope_sha256=args.expected_scope_sha256,
         )
         return result, 0
     if command == "source-search":
@@ -987,6 +1282,14 @@ def _execute_unlocked(args: argparse.Namespace, workspace: Path) -> tuple[Any, i
             milestone_id=args.milestone,
             criteria=criteria,
         )
+        accepted = getattr(args, "accept_criterion", [])
+        if len(accepted) != len(set(accepted)) or any(item not in criteria for item in accepted):
+            raise ValueError("accepted criteria must be unique members of this report's declared criteria")
+        if accepted and args.state != "success":
+            raise ValueError("criterion acceptance requires a success report")
+        goal, _ = _goal_milestone(workspace, args.goal, args.milestone)
+        bindings = [{"criterion_id": item, "contract_sha256": criterion_contract_sha256(goal, item),
+                     "evidence_section": "s-evidence"} for item in accepted]
         _write_new_artifact(
             workspace, path,
             report_document(
@@ -1000,6 +1303,7 @@ def _execute_unlocked(args: argparse.Namespace, workspace: Path) -> tuple[Any, i
                 task_path=f"tasks/task_{args.task}.md",
                 loop=loop,
                 state=args.state,
+                criterion_acceptance=bindings,
                 outcome=args.outcome,
                 **({"work_performed": args.work} if args.work else {}),
                 evidence=args.evidence or None,
@@ -1148,8 +1452,16 @@ def _execute_unlocked(args: argparse.Namespace, workspace: Path) -> tuple[Any, i
             use_reconciliation=True,
         )
         return {"created": str(path), "heartbeat": result}, 0 if result["verified"] else 2
+    if command in {"supersede-task", "reopen-task"}:
+        return _change_task_state(args, workspace)
     if command == "close-task":
         task_id = _require_id(args.id, "TASK")
+        with closing(_database(workspace).connect(read_only=True)) as connection:
+            current_task = connection.execute(
+                "SELECT state FROM artifacts WHERE artifact_id=? AND document_type='task'", (task_id,),
+            ).fetchone()
+        if current_task and current_task["state"] == "superseded":
+            raise ValueError("use reopen-task before evidenced closure of a superseded task")
         path = workspace / "tasks" / f"task_{task_id}.md"
         if not path.exists():
             raise ValueError(f"task does not exist: {path}")
@@ -1251,10 +1563,10 @@ def _execute_unlocked(args: argparse.Namespace, workspace: Path) -> tuple[Any, i
                 parsed.body,
             )
             body = re.sub(
-                r'(<a id="s-next"></a>\n## NEXT ACTION\n\n).*\Z',
+                r'(<a id="s-next"></a>\n## NEXT ACTION\n\n).*?(?=^<a id="s-[^"]+"></a>[ \t]*$|\Z)',
                 r'\1> Capsule: Task closure is verified; select the next goal-linked task before further material work.\n\nTask closed through the evidenced `close-task` gate. Open `ACTIVE.md#s-active-frontier` for the next route.\n',
                 body,
-                flags=re.DOTALL,
+                flags=re.DOTALL | re.MULTILINE,
             )
             atomic_write_text(path, render_frontmatter(metadata) + body)
         _complete_goal_contract_for_task(

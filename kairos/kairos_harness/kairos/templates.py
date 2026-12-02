@@ -4,6 +4,7 @@ from typing import Any
 
 from .constants import MAX_INDEX_CAPSULE_CHARS
 from .frontmatter import render_frontmatter
+from .markdown import mask_markdown_code
 from .references import REF_RE
 from .util import utc_now
 
@@ -28,11 +29,17 @@ def pointer(
 def _capsule(value: str, limit: int = 470) -> str:
     # Typed pointers belong to body/header refs. Summaries retain the plain
     # locator so a length bound cannot create a dangling pointer expression.
-    plain = REF_RE.sub(lambda match: match.group(1).split("|", 1)[0].strip(), value)
-    return " ".join(plain.split())[:limit].rstrip()
+    prose = mask_markdown_code(value)
+    plain = REF_RE.sub(lambda match: match.group(1).split("|", 1)[0].strip(), prose)
+    summary = " ".join(plain.split()) or "See the full document content."
+    return summary[:limit].rstrip()
 
 
 def render_document(metadata: dict[str, Any], title: str, sections: list[dict[str, str]]) -> str:
+    # Header summaries obey the same literal-code boundary as section/index summaries.
+    metadata = dict(metadata)
+    if isinstance(metadata.get("capsule"), str):
+        metadata["capsule"] = _capsule(metadata["capsule"])
     index_lines = ["## CONTEXT INDEX", ""]
     for section in sections:
         summary = _capsule(section["capsule"], MAX_INDEX_CAPSULE_CHARS)
@@ -168,6 +175,7 @@ def report_document(
     loop: int,
     revision: int = 1,
     state: str = "partial",
+    criterion_acceptance: list[dict[str, str]] | None = None,
     outcome: str = "KAIROS workspace initialized; end-to-end validation remains pending.",
     work_performed: str = "- Context-header document grammar\n- Section-level FTS and typed relation graph\n- Goal and criterion coverage tables\n- Promotion events and receipts\n- Heartbeat and search command surfaces",
     evidence: str | None = None,
@@ -220,6 +228,8 @@ def report_document(
             }
         ],
     }
+    if criterion_acceptance is not None:
+        metadata["criterion_acceptance"] = criterion_acceptance
     sections = [
         {"id": "s-outcome", "title": "OUTCOME", "capsule": outcome, "content": outcome},
         {

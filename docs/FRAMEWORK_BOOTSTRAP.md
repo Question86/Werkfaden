@@ -2,16 +2,16 @@
 schema = "kairos-context/v1"
 id = "KAIROS_FRAMEWORK_BOOTSTRAP"
 type = "documentation"
-revision = 4
+revision = 5
 state = "active"
 authority = "operating_contract"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_FRAMEWORK_BOOTSTRAP"
-updated_at = "2026-10-30T16:16:00Z"
+updated_at = "2026-10-30T21:06:00Z"
 capsule = "Defines the pre-project bootstrap search: an agent can query hash-verified KAIROS rules before any project workspace or project database exists."
 claim_boundary = "This framework source owns the procedure and rules it states; it does not prove live project state, project outcomes, or facts outside its declared scope."
-entities = ["KAIROS", "KAIROS_FRAMEWORK_BOOTSTRAP"]
-facets = ["bootstrap", "framework-search", "retrieval", "onboarding"]
+entities = ["KAIROS", "KAIROS_FRAMEWORK_BOOTSTRAP", "scripts/build_framework_index.py"]
+facets = ["bootstrap", "framework-search", "retrieval", "onboarding", "index-build", "declared-search-contracts"]
 criteria = []
 does_not_answer = ["live project state", "project-specific execution outcome"]
 distribution_role = "current_authority"
@@ -36,6 +36,11 @@ intent = "onboarding"
 question = "Where does framework bootstrap hand off to universal project onboarding?"
 target = "s-handoff-into-a-project"
 
+[[answers]]
+intent = "validation"
+question = "How are framework search contracts validated during index construction?"
+target = "s-authority-boundary"
+
 [refs]
 rules = "[ref:AGENTS.md#s-mandatory-context-loop|id:KAIROS_FRAMEWORK_RULES|v:6|rel:requires|tags:rules,bootstrap|src:framework]"
 search = "[ref:kairos/kairos_harness/docs/SEARCH_INDEX.md#s-kairos-search-query|id:KAIROS_SEARCH_INDEX|v:2|rel:requires|tags:search,retrieval|src:framework]"
@@ -45,6 +50,11 @@ onboarding = "[ref:docs/UNIVERSAL_ONBOARDING.md#s-cold-onboarding|id:KAIROS_UNIV
 [[search_contract]]
 query = "How do I query KAIROS rules before a project workspace exists?"
 expected = "KAIROS_FRAMEWORK_BOOTSTRAP#s-before-project-intake"
+required_top_k = 1
+
+[[search_contract]]
+query = "How are framework search contracts validated during index construction?"
+expected = "KAIROS_FRAMEWORK_BOOTSTRAP#s-authority-boundary"
 required_top_k = 1
 +++
 # Framework bootstrap retrieval
@@ -99,9 +109,13 @@ Use question-shaped queries rather than asking the model to reconstruct rules fr
 <a id="s-authority-boundary"></a>
 ## Authority boundary
 
-> Capsule: Framework search routes inspection; it does not create truth. Each result retains the owning Markdown document, section, authority, claim boundary, and content hash. The framework database is verified against a manifest of admitted source d
+> Capsule: Framework search binds source claims by hash. The canonical builder checks all declared contracts with final ranked search before publication; runtime bundle verification checks exact bytes.
 
 Framework search routes inspection; it does not create truth. Each result retains the owning Markdown document, section, authority, claim boundary, and content hash. The framework database is verified against a manifest of admitted source documents before a bootstrap query is served.
+
+The canonical index builder checks every admitted source and generated-router `search_contract` against the complete staged corpus using the ordinary ranked search. This final check is separate from incremental promotion checks and the curated gold queries. A failed declared expectation stops the build before output database or manifest replacement. Successful manifests record declared results separately from gold results. Templates remain catalogued render inputs rather than invented project documents. Runtime bundle hash verification binds these exact built bytes; it does not independently repeat every ranked query or prove project readiness.
+
+Use `python scripts/build_framework_index.py --verify-determinism` only in an explicitly owned isolated source candidate. In a sealed framework workspace, use regular Workshop preparation, which runs the canonical builder on its isolated transaction candidate. Do not overwrite a live governed bundle with this script.
 
 <a id="s-handoff-into-a-project"></a>
 ## Handoff into a project

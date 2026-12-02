@@ -2,13 +2,13 @@
 schema = "kairos-context/v1"
 id = "KAIROS_WORKSHOP_OPERATIONS"
 type = "documentation"
-revision = 6
+revision = 10
 state = "active"
 authority = "operating_contract"
 workspace = "KAIROS_FRAMEWORK"
 route = "KAIROS_FRAMEWORK/KAIROS_WORKSHOP_OPERATIONS"
-updated_at = "2026-10-30T01:33:38Z"
-capsule = "Operational sequence for ordinary Workshop patches: update source and semantic headers, complete deterministic metadata spot checks, obtain bound clearance, verify and apply before heartbeat postcheck."
+updated_at = "2026-11-08T02:17:49Z"
+capsule = "Workshop operations bind all-root storage evidence and independent byte-budget admission to the single information-only retention owner; calibrated policy activation remains required."
 claim_boundary = "This framework source owns the procedure and rules it states; it does not prove live project state, project outcomes, or facts outside its declared scope."
 entities = ["KAIROS", "KAIROS_WORKSHOP_OPERATIONS"]
 facets = ["ai-review", "guardian", "workshop", "operations", "transaction", "semantic-context", "metadata-aftercheck", "scratch-retention"]
@@ -42,12 +42,14 @@ expected = "KAIROS_WORKSHOP_OPERATIONS#s-overview"
 required_top_k = 1
 
 [refs]
+loop_index = "[ref:docs/LLM_LOOP_GOVERNANCE_INDEX.md#s-preflight|id:WERKFADEN_LLM_LOOP_GOVERNANCE_INDEX|v:dynamic|rel:requires|tags:loop,preflight|src:framework]"
+method_owner = "[ref:workspace/docs/HYPOTHESIS_TO_PATCH_LOOP.md#s-loop|id:KAIROS_HYPOTHESIS_TO_PATCH_LOOP|v:dynamic|rel:requires|tags:method,investigation|src:framework]"
 +++
 # Workshop operations
 
 ## CONTEXT INDEX
 
-- `s-standalone-ai-review` â€” Standalone JEV submission, combined Guardian/metadata checks and missing AI enforcement.
+- `s-standalone-ai-review` â€” Conditional ordinary JEV admission, combined Guardian/metadata checks and unsupported routes.
 
 - [`s-overview`](#s-overview) â€” Update source and semantic metadata, complete the aftercheck, then verify and apply the bound package.
 - [`s-context-review`](#s-context-review) â€” Review semantic headers and sections before preparing the complete source and document package.
@@ -207,10 +209,12 @@ copies. The Workshop implements opt-in recycling retention, not automatic deleti
 
 Never delete an active, leased or recovery-required transaction, a current seal's content-addressed
 objects, or work/baseline/rollback bytes still required by recovery. Retain terminal receipts and
-the evidence needed to explain an applied change. Any later pruning must enumerate disposable
+the information needed to explain an applied change under [ref:workshop/RECYCLING.md#s-documentation-contract|id:KAIROS_TX_RECYCLING|v:dynamic|rel:requires|tags:history,retirement|src:framework]. That owner specifies lossless changes, one current recovery checkpoint, the active transaction envelope and exact native retirement proof. Historical environment executability is not a permanent retention objective. Any later pruning must enumerate disposable
 paths, confirm their terminal state and preserve referenced evidence before deleting them.
 Configured dependent tests and governed Markdown are source artifacts, not disposable Workshop
 outputs. Scratch cleanup does not erase knowledge from the KAIROS database.
+
+The native tx-space-audit v2 measures the union of configured project/workspace/harness/authority/state/transaction/include directories and exact SQLite/WAL/SHM leaves. It includes both object stores, mirrors, backups, outputs under those roots and per-transaction .reclaim. Additional output directories require explicit storage_external_roots in governed config, resolved relative to its machine root; no environment TEMP or external directory is silently assumed. Configuration changes still require the supported verified authority/policy migration, not a live JSON edit. Logical class totals count each pathname once; unique file metrics deduplicate device/file identity, not equal content. Allocation comes from FileCompressionInfo on Windows or st_blocks where available, and excludes filesystem overhead, alternate streams and exclusive-block/dedup claims. Unavailable or changing evidence returns complete=false and unknown aggregate metrics; a configured tx_total_storage_budget_bytes refuses new checkout on incomplete evidence or excess logical bytes, independently of whether tx_retention_required is absent, false or true. Only an absent budget is disabled; a present value must be a positive integer, excluding null and booleans. The pool-retention policy remains independently optional. Audit/reconciliation/recovery are not blocked by that admission check. Two equal metadata passes do not establish writer-locked calibration, reserved growth, high/low watermarks or complete external output coverage; those activation requirements remain open. The shared Engine lease boundary evaluates both policies before creating a transaction. An absent byte budget does not trigger a storage scan. This repair neither selects project-specific limits nor expands the mandatory-runtime/v1 policy writer to allow threshold changes.
 
 Unknown legacy history is `SCOPE_UNRESOLVED`, not the current Task. Missing document projections are durable pending obligations. Pool capacity is released only by `compaction-committed.json` after archive and SQL proof. Supported maintenance entry points: `tx-recycle-status --refresh-loop`, `tx-recycle-inspect`, `tx-recycle-submit`, `tx-recycle-drain`, `tx-document-reconcile`. Full command reference: `workshop/RECYCLING.md` (supplementary non-bootstrap source).
 
@@ -219,6 +223,6 @@ Unknown legacy history is `SCOPE_UNRESOLVED`, not the current Task. Missing docu
 
 > Capsule: JEV admission is opt-in for ordinary Apply only; a local JEV receipt is not provider-authenticated.
 
-The publication combines Guardian v2 with the metadata-aware Workshop core. Existing deterministic gates retain their own scope. Optional JEV submission, separate evidence-sufficiency questions and reconsideration tools live under `review/`; see [the operating instructions](../review/README.md) and [the comparison](../review/COMPARISON.md). No supported Apply path consumes a JEV approval. A metadata reviewer field or Guardian receipt is not evidence of an AI call.
+The publication combines Guardian v2 with the metadata-aware Workshop core. Existing deterministic gates retain their own scope. Optional JEV submission, separate evidence-sufficiency questions and reconsideration tools live under `review/`; see [the operating instructions](../review/README.md) and [the comparison](../review/COMPARISON.md). Ordinary `WorkshopEngine.apply` consumes a candidate-bound workflow only when the project explicitly binds `jev_apply_required=true`. The local receipt is unsigned and is not deployment or provider-authenticated evidence. Auxiliary, authority, bootstrap and source-set Apply still require separate integration; see [the exact candidate policy](../review/JEV_APPLY_POLICY.md#s-correct-usage). A metadata reviewer field or Guardian receipt is not evidence of an AI call.
 
 When Guardian is required, normal-transaction context documents remain unsupported and fail closed; separately proven auxiliary scope is required. Without Guardian enforcement, the existing context-document transaction path retains its metadata checks.

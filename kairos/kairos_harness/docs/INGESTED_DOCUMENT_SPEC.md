@@ -357,7 +357,7 @@ references between documents; both are reported, neither replaces the other.
 | first indexed section | byte 4,096 | documents KAIROS itself generates |
 | header bytes | 256 KiB | ingested documents |
 | entities | 128 | graph-bearing documents |
-| section bytes | 1 MiB | any section, sized for a source ledger |
+| section bytes | 2 MiB | any section, sized for a source ledger |
 | document bytes | 2 MiB | any document |
 | sections per document | 128 | any document |
 
